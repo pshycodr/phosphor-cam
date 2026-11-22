@@ -1,6 +1,10 @@
 import type { AsciiSettings, Size } from "@/shared/types";
 
-import type { FromStudioWorker, ToStudioWorker } from "./studio.worker";
+import type {
+  FromStudioWorker,
+  StudioFrame,
+  ToStudioWorker,
+} from "./studio.worker";
 
 type Pending<T> = { resolve: (v: T) => void; reject: (e: Error) => void };
 
@@ -11,6 +15,8 @@ export class StudioWorkerController {
   private nextId = 1;
   private pendingAscii = new Map<number, Pending<string>>();
   private pendingCapture = new Map<number, Pending<Blob | null>>();
+  private pendingFrames = new Map<number, () => void>();
+  private pendingBitmaps = new Map<number, Pending<ImageBitmap>>();
   private onRendered?: () => void;
 
   constructor(
@@ -50,6 +56,16 @@ export class StudioWorkerController {
       case "rendered":
         this.onRendered?.();
         break;
+      case "frameRendered": {
+        this.pendingFrames.get(msg.id)?.();
+        this.pendingFrames.delete(msg.id);
+        break;
+      }
+      case "frameBitmap": {
+        this.pendingBitmaps.get(msg.id)?.resolve(msg.bitmap);
+        this.pendingBitmaps.delete(msg.id);
+        break;
+      }
       case "ascii":
         this.pendingAscii.get(msg.id)?.resolve(msg.text);
         this.pendingAscii.delete(msg.id);
@@ -66,6 +82,10 @@ export class StudioWorkerController {
           this.pendingAscii.delete(msg.id);
           this.pendingCapture.get(msg.id)?.reject(err);
           this.pendingCapture.delete(msg.id);
+          this.pendingFrames.get(msg.id)?.();
+          this.pendingFrames.delete(msg.id);
+          this.pendingBitmaps.get(msg.id)?.reject(err);
+          this.pendingBitmaps.delete(msg.id);
         }
         break;
       }
@@ -79,6 +99,63 @@ export class StudioWorkerController {
   async setImage(bitmap: ImageBitmap) {
     if (this.destroyed) return bitmap.close();
     this.send({ type: "setImage", bitmap }, [bitmap]);
+  }
+
+  /**
+   * Send one video frame to the preview. Resolves when the worker has finished
+   * rendering it, which is also the signal that it is ready for the next frame.
+   */
+  setFrame(
+    frame: StudioFrame,
+    width: number,
+    height: number,
+    time: number
+  ): Promise<void> {
+    if (this.destroyed) {
+      frame.close();
+      return Promise.resolve();
+    }
+
+    const id = this.nextId++;
+    return new Promise<void>((resolve) => {
+      this.pendingFrames.set(id, resolve);
+      this.send({ type: "setFrame", id, frame, width, height, time }, [
+        frame as unknown as Transferable,
+      ]);
+    });
+  }
+
+  /** Render one export frame and return the finished bitmap. */
+  renderVideoFrame(
+    frame: StudioFrame,
+    width: number,
+    height: number,
+    time: number,
+    settings: AsciiSettings,
+    outputSize: Size
+  ): Promise<ImageBitmap> {
+    if (this.destroyed) {
+      frame.close();
+      return Promise.reject(new Error("Worker destroyed"));
+    }
+
+    const id = this.nextId++;
+    return new Promise<ImageBitmap>((resolve, reject) => {
+      this.pendingBitmaps.set(id, { resolve, reject });
+      this.send(
+        {
+          type: "renderFrame",
+          id,
+          frame,
+          width,
+          height,
+          time,
+          settings: JSON.parse(JSON.stringify(settings)),
+          outputSize,
+        },
+        [frame as unknown as Transferable]
+      );
+    });
   }
 
   setSettings(settings: AsciiSettings) {
@@ -121,8 +198,12 @@ export class StudioWorkerController {
     const err = new Error("Worker destroyed");
     this.pendingAscii.forEach((p) => p.reject(err));
     this.pendingCapture.forEach((p) => p.reject(err));
+    this.pendingBitmaps.forEach((p) => p.reject(err));
+    this.pendingFrames.forEach((resolve) => resolve());
     this.pendingAscii.clear();
     this.pendingCapture.clear();
+    this.pendingBitmaps.clear();
+    this.pendingFrames.clear();
     this.worker.terminate();
   }
 }

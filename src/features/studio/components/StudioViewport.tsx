@@ -1,11 +1,14 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 
 import { ZoomIn, ZoomOut } from "lucide-react";
 
 import { RENDER_MODES } from "@/shared/constants/settings";
 
+import { isVideoSource } from "../media/types";
+import { useVideoPlayback } from "../media/useVideoPlayback";
 import { useStudioStore } from "../store/studioStore";
 import { StudioWorkerController } from "../worker/StudioWorkerController";
+import TransportBar from "./TransportBar";
 
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 4;
@@ -24,10 +27,13 @@ interface PanStart {
 
 function StudioViewport() {
   const containerRef = useRef<HTMLDivElement>(null);
-  const canvasMountRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<StudioWorkerController | null>(null);
+  const [controller, setController] = useState<StudioWorkerController | null>(
+    null
+  );
+  const [videoHost, setVideoHost] = useState<HTMLDivElement | null>(null);
 
-  const image = useStudioStore((s) => s.image);
+  const source = useStudioStore((s) => s.source);
   const settings = useStudioStore((s) => s.settings);
   const isComparing = useStudioStore((s) => s.isComparing);
   const zoom = useStudioStore((s) => s.zoom);
@@ -46,6 +52,13 @@ function StudioViewport() {
   const [hint, setHint] = useState<{ text: string; id: number } | null>(null);
   const hintTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined
+  );
+
+  const isVideo = source?.kind === "video";
+  const video = useVideoPlayback(
+    isVideoSource(source) ? source : null,
+    controller,
+    videoHost
   );
 
   useEffect(() => () => clearTimeout(hintTimer.current), []);
@@ -69,32 +82,36 @@ function StudioViewport() {
     showHint(next.label);
   };
 
-  useEffect(() => {
-    const mount = canvasMountRef.current;
-    if (!mount) return;
+  const mountCanvas = useCallback(
+    (mount: HTMLDivElement | null) => {
+      if (!mount) return;
 
-    const canvas = document.createElement("canvas");
-    canvas.className = "block max-h-full max-w-full";
-    canvas.style.maxWidth = "100%";
-    canvas.style.maxHeight = "100%";
-    mount.appendChild(canvas);
+      const canvas = document.createElement("canvas");
+      canvas.className = "block max-h-full max-w-full";
+      canvas.style.maxWidth = "100%";
+      canvas.style.maxHeight = "100%";
+      mount.appendChild(canvas);
 
-    try {
-      const controller = new StudioWorkerController(canvas);
-      controllerRef.current = controller;
-      setWorkerController(controller);
-      controller.setSettings(useStudioStore.getState().settings);
-    } catch (err) {
-      console.error("Failed to initialize StudioWorkerController:", err);
-    }
+      try {
+        const next = new StudioWorkerController(canvas);
+        controllerRef.current = next;
+        setController(next);
+        setWorkerController(next);
+        next.setSettings(useStudioStore.getState().settings);
+      } catch (err) {
+        console.error("Failed to initialize StudioWorkerController:", err);
+      }
 
-    return () => {
-      setWorkerController(null);
-      controllerRef.current?.destroy();
-      controllerRef.current = null;
-      canvas.remove();
-    };
-  }, [setWorkerController]);
+      return () => {
+        setWorkerController(null);
+        setController(null);
+        controllerRef.current?.destroy();
+        controllerRef.current = null;
+        canvas.remove();
+      };
+    },
+    [setWorkerController]
+  );
 
   useEffect(() => {
     const container = containerRef.current;
@@ -113,12 +130,12 @@ function StudioViewport() {
   }, [settings]);
 
   useEffect(() => {
-    if (!image?.url) return;
+    if (!source?.url || source.kind !== "image") return;
 
     let active = true;
     const img = new Image();
     img.crossOrigin = "anonymous";
-    img.src = image.url;
+    img.src = source.url;
     img.onload = async () => {
       if (!active) return;
       try {
@@ -133,7 +150,7 @@ function StudioViewport() {
     return () => {
       active = false;
     };
-  }, [image?.url]);
+  }, [source?.url, source?.kind]);
 
   const beginPan = (x: number, y: number) => {
     if (zoom <= 1) return;
@@ -207,7 +224,11 @@ function StudioViewport() {
       onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
       onDoubleClick={() => (zoom > 1 ? resetZoomAndPan() : setZoom(2))}
-      style={{ paddingBottom: "var(--editor-dock-h, 0px)" }}
+      style={{
+        paddingBottom: isVideo
+          ? "calc(var(--editor-dock-h, 0px) + 3.5rem)"
+          : "var(--editor-dock-h, 0px)",
+      }}
       className={`relative flex h-full w-full flex-1 items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_center,#141715_0%,#080908_72%)] select-none ${cursor}`}
     >
       <div
@@ -218,14 +239,22 @@ function StudioViewport() {
         className="relative flex items-center justify-center"
       >
         <div
-          ref={canvasMountRef}
+          ref={mountCanvas}
           style={{ opacity: isComparing ? 0 : 1 }}
           className="crossfade relative flex items-center justify-center"
         />
 
-        {image && (
+        {isVideo && (
+          <div
+            ref={setVideoHost}
+            style={{ opacity: isComparing ? 1 : 0 }}
+            className="crossfade pointer-events-none absolute inset-0 flex items-center justify-center"
+          />
+        )}
+
+        {source?.kind === "image" && (
           <img
-            src={image.url}
+            src={source.url}
             alt="Original"
             draggable={false}
             style={{ opacity: isComparing ? 1 : 0 }}
@@ -261,7 +290,11 @@ function StudioViewport() {
 
       <div
         className="absolute left-4 z-20 flex items-center rounded-full border border-line/80 bg-ink-2/85 text-muted backdrop-blur-md"
-        style={{ bottom: "calc(var(--editor-dock-h, 0px) + 1rem)" }}
+        style={{
+          bottom: isVideo
+            ? "calc(var(--editor-dock-h, 0px) + 4.5rem)"
+            : "calc(var(--editor-dock-h, 0px) + 1rem)",
+        }}
       >
         <button
           type="button"
@@ -288,6 +321,8 @@ function StudioViewport() {
           <ZoomIn size={14} aria-hidden="true" />
         </button>
       </div>
+
+      {isVideo && <TransportBar video={video} />}
     </div>
   );
 }

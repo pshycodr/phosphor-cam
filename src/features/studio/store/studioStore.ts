@@ -8,19 +8,19 @@ import type {
   EffectsSettings,
 } from "@/shared/types";
 
+import type {
+  LoadedImageSource,
+  LoadedVideoSource,
+  StudioSource,
+} from "../media/types";
 import type { StudioWorkerController } from "../worker/StudioWorkerController";
 
-export interface LoadedImage {
-  file: File | null;
-  url: string;
-  name: string;
-  width: number;
-  height: number;
-  aspectRatio: number;
-}
+export type VideoExportStage = "rendering" | "encoding" | "saving" | null;
 
 export interface StudioState {
-  image: LoadedImage | null;
+  source: StudioSource | null;
+  /** True when the loaded media was replaced in this session. */
+  sourceDirty: boolean;
   settings: AsciiSettings;
   history: AsciiSettings[];
   historyIndex: number;
@@ -29,10 +29,20 @@ export interface StudioState {
   isComparing: boolean;
   isExportModalOpen: boolean;
   isExporting: boolean;
+  exportProgress: number;
+  exportStage: VideoExportStage;
+  exportCancel: (() => void) | null;
   workerController: StudioWorkerController | null;
+
+  // Video transport
+  isPlaying: boolean;
+  isMuted: boolean;
+  isLooping: boolean;
+  videoError: string | null;
 
   // Actions
   setWorkerController: (controller: StudioWorkerController | null) => void;
+  loadSource: (source: StudioSource) => void;
   loadImage: (
     file: File | null,
     url: string,
@@ -40,7 +50,8 @@ export interface StudioState {
     width: number,
     height: number
   ) => void;
-  clearImage: () => void;
+  loadVideo: (source: Omit<LoadedVideoSource, "kind" | "aspectRatio">) => void;
+  clearSource: () => void;
   updateSettings: (
     patch: Partial<AsciiSettings>,
     recordHistory?: boolean
@@ -66,7 +77,14 @@ export interface StudioState {
   setIsComparing: (comparing: boolean) => void;
   setIsExportModalOpen: (open: boolean) => void;
   setIsExporting: (exporting: boolean) => void;
-  /** Drops the loaded image, its undo history and the current worker session. */
+  setExportProgress: (progress: number) => void;
+  setExportStage: (stage: VideoExportStage) => void;
+  setExportCancel: (cancel: (() => void) | null) => void;
+  setIsPlaying: (playing: boolean) => void;
+  setIsMuted: (muted: boolean) => void;
+  setIsLooping: (looping: boolean) => void;
+  setVideoError: (error: string | null) => void;
+  /** Drops the loaded media, its undo history and the current worker session. */
   discardSession: () => void;
 }
 
@@ -80,8 +98,24 @@ function settingsEqual(a: AsciiSettings, b: AsciiSettings) {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+function isBlobUrl(url: string) {
+  return url.startsWith("blob:");
+}
+
+function revokeSourceUrl(source: StudioSource | null) {
+  if (source?.url && isBlobUrl(source.url)) URL.revokeObjectURL(source.url);
+}
+
+const IDLE_TRANSPORT = {
+  isPlaying: false,
+  isMuted: true,
+  isLooping: false,
+  videoError: null,
+} as const;
+
 export const useStudioStore = create<StudioState>((set, get) => ({
-  image: null,
+  source: null,
+  sourceDirty: false,
   settings: createDefaultSettings(),
   history: [createDefaultSettings()],
   historyIndex: 0,
@@ -90,29 +124,36 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   isComparing: false,
   isExportModalOpen: false,
   isExporting: false,
+  exportProgress: 0,
+  exportStage: null,
+  exportCancel: null,
   workerController: null,
+
+  isPlaying: false,
+  isMuted: true,
+  isLooping: false,
+  videoError: null,
 
   setWorkerController: (c) => set({ workerController: c }),
 
-  loadImage: (file, url, name, width, height) => {
-    const previous = get().image;
-    if (previous?.url.startsWith("blob:") && previous.url !== url) {
-      URL.revokeObjectURL(previous.url);
-    }
+  loadSource: (source) => {
+    const previous = get().source;
+    if (previous?.url && previous.url !== source.url) revokeSourceUrl(previous);
 
-    // A new image starts a new edit session, so its history begins at the
-    // settings it loaded with.
+    // A new source starts a new edit session, so its history begins at the
+    // settings it loaded with. Replacing media in a live session is still a
+    // dirty change worth confirming on exit.
     const settings = get().settings;
+    const replaced = previous !== null;
+    const sourceDirty = replaced
+      ? previous.kind === "video" ||
+        source.kind === "video" ||
+        get().sourceDirty
+      : false;
 
     set({
-      image: {
-        file,
-        url,
-        name,
-        width,
-        height,
-        aspectRatio: width / height,
-      },
+      source,
+      sourceDirty,
       settings,
       history: [cloneSettings(settings)],
       historyIndex: 0,
@@ -121,18 +162,42 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       isComparing: false,
       isExportModalOpen: false,
       isExporting: false,
+      exportProgress: 0,
+      exportStage: null,
+      exportCancel: null,
+      ...IDLE_TRANSPORT,
     });
   },
 
-  clearImage: () => {
-    const current = get().image;
-    if (current?.url.startsWith("blob:")) {
-      URL.revokeObjectURL(current.url);
-    }
+  loadImage: (file, url, name, width, height) => {
+    const image: LoadedImageSource = {
+      kind: "image",
+      file,
+      url,
+      name,
+      width,
+      height,
+      aspectRatio: width / height,
+    };
+    get().loadSource(image);
+  },
+
+  loadVideo: (source) => {
+    get().loadSource({
+      ...source,
+      kind: "video",
+      aspectRatio: source.width / source.height,
+    });
+  },
+
+  clearSource: () => {
+    revokeSourceUrl(get().source);
     set({
-      image: null,
+      source: null,
+      sourceDirty: false,
       zoom: 1,
       pan: { x: 0, y: 0 },
+      ...IDLE_TRANSPORT,
     });
   },
 
@@ -271,18 +336,41 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   setIsExportModalOpen: (open) => set({ isExportModalOpen: open }),
 
-  setIsExporting: (exporting) => set({ isExporting: exporting }),
+  setIsExporting: (exporting) =>
+    set(
+      exporting
+        ? { isExporting: true, exportProgress: 0, exportStage: "rendering" }
+        : {
+            isExporting: false,
+            exportProgress: 0,
+            exportStage: null,
+            exportCancel: null,
+          }
+    ),
+
+  setExportProgress: (progress) =>
+    set({ exportProgress: Math.min(1, Math.max(0, progress)) }),
+
+  setExportStage: (stage) => set({ exportStage: stage }),
+
+  setExportCancel: (cancel) => set({ exportCancel: cancel }),
+
+  setIsPlaying: (playing) => set({ isPlaying: playing }),
+
+  setIsMuted: (muted) => set({ isMuted: muted }),
+
+  setIsLooping: (looping) => set({ isLooping: looping }),
+
+  setVideoError: (error) => set({ videoError: error }),
 
   discardSession: () => {
-    const current = get().image;
-    if (current?.url.startsWith("blob:")) {
-      URL.revokeObjectURL(current.url);
-    }
+    revokeSourceUrl(get().source);
 
     const settings = createDefaultSettings();
 
     set({
-      image: null,
+      source: null,
+      sourceDirty: false,
       settings,
       history: [cloneSettings(settings)],
       historyIndex: 0,
@@ -291,10 +379,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       isComparing: false,
       isExportModalOpen: false,
       isExporting: false,
+      exportProgress: 0,
+      exportStage: null,
+      exportCancel: null,
       workerController: null,
+      ...IDLE_TRANSPORT,
     });
   },
 }));
 
-/** True once a setting changed in the current edit session. */
-export const selectIsDirty = (state: StudioState) => state.historyIndex > 0;
+/** True once a setting changed or the loaded media was replaced. */
+export const selectIsDirty = (state: StudioState) =>
+  state.historyIndex > 0 || state.sourceDirty;

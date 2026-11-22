@@ -7,6 +7,7 @@ import {
   floydSteinbergDither,
   getRgbString,
   hexToRgb,
+  orderedDither,
   packRgb,
 } from "@/shared/utils/ditherUtils";
 
@@ -51,9 +52,12 @@ export const createDitherRenderer: RendererFactory = (canvas) => {
   const scratchCtx = scratch.getContext("2d", { alpha: false });
 
   return {
-    render(imageDataIn, ctx, settings, cellSize) {
+    render(imageDataIn, ctx, settings, cellSize, options) {
       const { width: srcW, height: srcH, data: pixels } = imageDataIn;
       const cellCount = srcW * srcH;
+      const dither = options?.temporalStable
+        ? orderedDither
+        : floydSteinbergDither;
 
       const {
         contrast,
@@ -94,9 +98,9 @@ export const createDitherRenderer: RendererFactory = (canvas) => {
           bBuffer[i] = adjustColor(pixels[p + 2], contrast, brightnessOffset);
         }
 
-        floydSteinbergDither(rBuffer, srcW, srcH, rOut);
-        floydSteinbergDither(gBuffer, srcW, srcH, gOut);
-        floydSteinbergDither(bBuffer, srcW, srcH, bOut);
+        dither(rBuffer, srcW, srcH, rOut);
+        dither(gBuffer, srcW, srcH, gOut);
+        dither(bBuffer, srcW, srcH, bOut);
 
         // colorMode draws the true per-pixel dithered RGB. `invert` still
         // applies as a 0/255 flip so the semantics match the mono branch.
@@ -124,7 +128,7 @@ export const createDitherRenderer: RendererFactory = (canvas) => {
           lumBuffer[i] = adjustColor(l, contrast, brightnessOffset);
         }
 
-        floydSteinbergDither(lumBuffer, srcW, srcH, lumOut);
+        dither(lumBuffer, srcW, srcH, lumOut);
 
         // Palette-driven monochrome output
         const [fr, fg, fb] = hexToRgb(fgColor);

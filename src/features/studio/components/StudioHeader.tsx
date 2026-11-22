@@ -49,7 +49,7 @@ function StudioHeader({
   onOpenFilePicker,
 }: StudioHeaderProps) {
   const navigate = useNavigate();
-  const image = useStudioStore((s) => s.image);
+  const source = useStudioStore((s) => s.source);
   const undo = useStudioStore((s) => s.undo);
   const redo = useStudioStore((s) => s.redo);
   const resetSettings = useStudioStore((s) => s.resetSettings);
@@ -148,18 +148,24 @@ function StudioHeader({
           </span>
         </div>
 
-        {editing && image && (
+        {editing && source && (
           <div className="pointer-events-none absolute left-1/2 hidden -translate-x-1/2 items-center gap-2 font-mono text-[10px] text-faint tabular-nums lg:flex">
             <span
               className="max-w-[180px] truncate text-muted"
-              title={image.name}
+              title={source.name}
             >
-              {image.name}
+              {source.name}
             </span>
             <span aria-hidden="true" className="h-3 w-px bg-line" />
             <span>
-              {image.width}×{image.height}
+              {source.width}×{source.height}
             </span>
+            {source.kind === "video" && (
+              <>
+                <span aria-hidden="true" className="h-3 w-px bg-line" />
+                <span className="text-signal">VIDEO</span>
+              </>
+            )}
             <button
               type="button"
               onClick={() => onOpenFilePicker?.()}
@@ -170,7 +176,7 @@ function StudioHeader({
           </div>
         )}
 
-        {editing && image && (
+        {editing && source && (
           <div className="flex items-center gap-0.5 sm:gap-1">
             <Action label="Undo (Ctrl+Z)" onClick={undo} disabled={!canUndo}>
               <Undo2 size={15} aria-hidden="true" />

@@ -27,10 +27,23 @@ function buildGrainTiles(): OffscreenCanvas[] {
   return tiles;
 }
 
-export function applyGrain(canvas: AnyCanvas, ctx: Ctx2D, intensity = 0.4) {
+export function applyGrain(
+  canvas: AnyCanvas,
+  ctx: Ctx2D,
+  intensity = 0.4,
+  seed?: number
+) {
   if (!grainTiles) grainTiles = buildGrainTiles();
   grainFrame++;
-  const tile = grainTiles[grainFrame % grainTiles.length];
+
+  // Photos keep the original cycling tiles. Video passes a frame index so the
+  // same timestamp always picks the same tile in preview and export.
+  const tile =
+    grainTiles[
+      seed === undefined
+        ? grainFrame % grainTiles.length
+        : Math.abs(seed) % grainTiles.length
+    ];
   const pattern = ctx.createPattern(tile, "repeat");
   if (!pattern) return;
 

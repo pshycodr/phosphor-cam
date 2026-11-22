@@ -1,16 +1,23 @@
 import { useCallback, useRef } from "react";
 import toast from "react-hot-toast";
 
+import {
+  formatTimecode,
+  isVideoFile,
+  loadStudioVideo,
+  validateVideoFile,
+} from "../media/videoSource";
 import { useStudioStore } from "../store/studioStore";
 import { loadBoundedStudioImage } from "../utils/imageSource";
 
 /**
- * Loads an uploaded image into Studio. `onLoaded` runs after the store has the
- * image, so the empty screen can push /studio/edit without a separate effect.
+ * Loads a photo or video into Studio. `onLoaded` runs after the store has the
+ * source, so the empty screen can push /studio/edit without a separate effect.
  */
-export function useStudioImagePicker(onLoaded?: () => void) {
+export function useStudioMediaPicker(onLoaded?: () => void) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const loadImage = useStudioStore((s) => s.loadImage);
+  const loadVideo = useStudioStore((s) => s.loadVideo);
 
   const openFilePicker = useCallback(() => {
     fileInputRef.current?.click();
@@ -18,16 +25,33 @@ export function useStudioImagePicker(onLoaded?: () => void) {
 
   const processFile = useCallback(
     async (file: File) => {
-      if (file.type.startsWith("video/")) {
-        toast(
-          "Video editing is coming soon in the next update! Please select an image for now.",
-          { icon: "🎬", duration: 4500 }
-        );
+      if (isVideoFile(file)) {
+        const validation = validateVideoFile(file);
+        if (validation) {
+          toast.error(validation);
+          return;
+        }
+
+        try {
+          const video = await loadStudioVideo(file);
+          loadVideo(video);
+          toast.success(
+            `Loaded ${file.name} · ${formatTimecode(video.duration)}`
+          );
+          onLoaded?.();
+        } catch (err) {
+          console.error("Error loading video file", err);
+          toast.error(
+            err instanceof Error
+              ? err.message
+              : "Failed to load video. The file may be corrupted or unsupported."
+          );
+        }
         return;
       }
 
       if (!file.type.startsWith("image/")) {
-        toast.error("Unsupported file type. Please select an image.");
+        toast.error("Unsupported file type. Choose an image or a video.");
         return;
       }
 
@@ -42,7 +66,7 @@ export function useStudioImagePicker(onLoaded?: () => void) {
         toast.error("Failed to load image. The file may be corrupted.");
       }
     },
-    [loadImage, onLoaded]
+    [loadImage, loadVideo, onLoaded]
   );
 
   const handleFileInputChange = useCallback(

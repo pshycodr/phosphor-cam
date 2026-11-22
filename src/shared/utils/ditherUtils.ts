@@ -58,6 +58,29 @@ export function floydSteinbergDither(
   }
 }
 
+/** 4×4 Bayer matrix, normalised to 0–15. */
+const BAYER_4X4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+
+/**
+ * Ordered (Bayer) dithering. Unlike Floyd–Steinberg, the threshold for each
+ * pixel depends only on its position, so a moving subject keeps a stable
+ * pattern instead of boiling between frames. Used for video only.
+ */
+export function orderedDither(
+  data: Float32Array<ArrayBuffer>,
+  width: number,
+  height: number,
+  output: Uint8Array<ArrayBuffer>
+): void {
+  for (let y = 0, idx = 0; y < height; y++) {
+    const row = (y & 3) << 2;
+    for (let x = 0; x < width; x++, idx++) {
+      const threshold = ((BAYER_4X4[row | (x & 3)] + 0.5) / 16) * 255;
+      output[idx] = data[idx] < threshold ? 0 : 255;
+    }
+  }
+}
+
 /** Packs a 0/255-per-channel RGB triplet into a single 24-bit integer. */
 export function packRgb(r: number, g: number, b: number): number {
   return (r << 16) | (g << 8) | b;

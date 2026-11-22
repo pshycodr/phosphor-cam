@@ -8,13 +8,26 @@ export type Ctx2D =
   | CanvasRenderingContext2D
   | OffscreenCanvasRenderingContext2D;
 
+/**
+ * Options for a single render pass. Photo rendering leaves these unset so its
+ * output stays byte-identical; video rendering turns them on so noise does not
+ * shimmer between frames.
+ */
+export interface RenderOptions {
+  /** Use spatially stable dithering and a frame-indexed grain tile. */
+  temporalStable?: boolean;
+  /** Monotonic frame index, used to seed deterministic grain. */
+  frameIndex?: number;
+}
+
 export interface RendererInstance {
   /** Draw one frame's worth of low-res pixel data onto the canvas. */
   render: (
     imageData: ImageData,
     ctx: Ctx2D,
     settings: AsciiSettings,
-    cellSize: number
+    cellSize: number,
+    options?: RenderOptions
   ) => void;
 
   /**
