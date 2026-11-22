@@ -14,44 +14,15 @@ import {
 } from "../../../export/videoExport";
 import type { LoadedVideoSource } from "../../../media/types";
 import type { VideoExportRequest } from "./useVideoExport";
-
-const CONTAINERS = [
-  { key: "mp4", label: "MP4" },
-  { key: "webm", label: "WEBM" },
-] as const;
-
-const SIZES = [
-  { key: "720", label: "720p" },
-  { key: "1080", label: "1080p" },
-  { key: "source", label: "Source" },
-] as const;
-
-const RATES = [
-  { key: "source", label: "Source" },
-  { key: "30", label: "30" },
-  { key: "24", label: "24" },
-] as const;
-
-const AUDIO = [
-  { key: "keep", label: "Keep" },
-  { key: "mute", label: "Mute" },
-] as const;
-
-type SizeKey = (typeof SIZES)[number]["key"];
-type RateKey = (typeof RATES)[number]["key"];
-
-function formatBytes(bytes: number) {
-  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
-  if (bytes >= 1e6) return `${Math.round(bytes / 1e6)} MB`;
-  return `${Math.max(1, Math.round(bytes / 1e3))} KB`;
-}
-
-interface VideoExportFormProps {
-  source: LoadedVideoSource;
-  capabilities: VideoExportCapabilities | null;
-  disabled: boolean;
-  onExport: (request: VideoExportRequest) => void;
-}
+import {
+  AUDIO,
+  CONTAINERS,
+  formatBytes,
+  RATES,
+  SIZES,
+  type RateKey,
+  type SizeKey,
+} from "./videoOptions";
 
 /** Container, size, frame rate and audio for a video export. */
 export function VideoExportForm({
@@ -59,7 +30,12 @@ export function VideoExportForm({
   capabilities,
   disabled,
   onExport,
-}: VideoExportFormProps) {
+}: {
+  source: LoadedVideoSource;
+  capabilities: VideoExportCapabilities | null;
+  disabled: boolean;
+  onExport: (request: VideoExportRequest) => void;
+}) {
   const containers = useMemo(
     () =>
       CONTAINERS.filter((option) =>
