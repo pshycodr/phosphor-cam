@@ -110,6 +110,9 @@ export async function exportStageB(
     output = null;
 
     const blob = await finish();
+    if (blob.size === 0) {
+      throw new Error("The encoder produced no data.");
+    }
     onProgress(1);
 
     return { blob, extension };

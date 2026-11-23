@@ -1,7 +1,15 @@
-import { canEncodeAudio, canEncodeVideo } from "mediabunny";
+import {
+  ALL_FORMATS,
+  BlobSource,
+  Input,
+  canEncodeAudio,
+  canEncodeVideo,
+  type AudioCodec,
+} from "mediabunny";
 
 import type { Size } from "@/shared/types";
 
+import { canCarryAudio } from "./audio";
 import { AUDIO_CODEC, MIME_CANDIDATES, VIDEO_CODEC } from "./constants";
 import type {
   VideoContainer,
@@ -48,6 +56,26 @@ export async function getVideoExportCapabilities(): Promise<VideoExportCapabilit
   };
 }
 
+/**
+ * Audio is fine when the source packets already match the target codec
+ * (passthrough), so an unencodable codec like AAC in Chromium is not a
+ * blocker for an MP4 whose audio is already AAC.
+ */
+async function audioIsCarriable(file: File, codec: AudioCodec) {
+  const input = new Input({
+    source: new BlobSource(file),
+    formats: ALL_FORMATS,
+  });
+
+  try {
+    return await canCarryAudio(input, codec);
+  } catch {
+    return false;
+  } finally {
+    input.dispose();
+  }
+}
+
 export async function canUseStageB(
   options: VideoExportOptions,
   box: Size
@@ -65,7 +93,7 @@ export async function canUseStageB(
       frameRate: fps,
     }).catch(() => false),
     options.keepAudio
-      ? canEncodeAudio(audioCodec).catch(() => false)
+      ? audioIsCarriable(options.source.file, audioCodec)
       : Promise.resolve(true),
   ]);
 

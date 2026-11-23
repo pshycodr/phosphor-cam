@@ -1,3 +1,4 @@
+import { AudioCarryError } from "./audio";
 import { isCanceled } from "./cancel";
 import { canUseStageB } from "./capabilities";
 import { getVideoOutputBox } from "./output";
@@ -34,7 +35,7 @@ export async function exportVideo(
     try {
       result = await exportStageB(options, box);
     } catch (err) {
-      if (isCanceled(err)) throw err;
+      if (isCanceled(err) || err instanceof AudioCarryError) throw err;
       // Setup failures (an unsupported profile, a codec quirk) fall back to the
       // real-time recorder so the user still gets a file.
       console.warn("[Studio] Offline export failed, trying MediaRecorder", err);
@@ -44,7 +45,15 @@ export async function exportVideo(
     }
   }
 
-  if (!result) result = await exportStageA(options, box);
+  if (!result) {
+    // MediaRecorder writes Opus into an MP4, which many players reject, so an
+    // MP4 with audio is only offered when the offline encoder could carry it.
+    if (options.keepAudio && options.container === "mp4") {
+      throw new AudioCarryError();
+    }
+    result = await exportStageA(options, box);
+  }
+
   if (result.blob.size === 0) throw new Error(EMPTY_EXPORT);
 
   return result;

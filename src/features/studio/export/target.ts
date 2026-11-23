@@ -46,7 +46,12 @@ export async function createTarget(mimeType: string): Promise<ExportTarget> {
         target: new StreamTarget(
           writable as unknown as WritableStream<StreamTargetChunk>
         ),
-        finish: () => handle.getFile(),
+        // An OPFS File has an empty `type`, so re-wrap it to keep the MIME
+        // type the download and the native save expect.
+        finish: async () => {
+          const file = await handle.getFile();
+          return new Blob([file], { type: mimeType });
+        },
       };
     } catch (err) {
       console.warn(
