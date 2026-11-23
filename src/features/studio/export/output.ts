@@ -37,8 +37,3 @@ export function estimateVideoSize(
 export function frameStep(fps: VideoFps): number {
   return fps === "source" ? 0 : 1 / fps;
 }
-
-export function outputFileName(source: LoadedVideoSource, extension: string) {
-  const base = source.name.replace(/\.[^/.]+$/, "");
-  return `${base || "phosphor-video"}-phosphor-${Date.now()}.${extension}`;
-}

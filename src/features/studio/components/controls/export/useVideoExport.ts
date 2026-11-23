@@ -1,7 +1,8 @@
-import { useCallback } from "react";
+import { useCallback, useRef, useState } from "react";
 import toast from "react-hot-toast";
 
 import { saveVideo } from "@/features/cam/utils/saveVideo";
+import { isNative } from "@/shared/utils/isNative";
 
 import {
   exportVideo,
@@ -19,13 +20,35 @@ export interface VideoExportRequest {
   keepAudio: boolean;
 }
 
+export interface VideoExportFile {
+  url: string;
+  fileName: string;
+  size: number;
+}
+
 function fileNameFor(source: LoadedVideoSource, extension: string) {
   const base = source.name.replace(/\.[^/.]+$/, "") || "phosphor-video";
   return `${base}-phosphor-${Date.now()}.${extension}`;
 }
 
-/** Runs a video export with the current settings snapshot and store progress. */
+/**
+ * Runs a video export with the current settings snapshot and store progress.
+ * Native saves straight to storage; the web hands back a file the user can
+ * save with a real click, which browsers require for large downloads.
+ */
 export function useVideoExport(onDone: () => void) {
+  const [file, setFile] = useState<VideoExportFile | null>(null);
+  const fileRef = useRef<VideoExportFile | null>(null);
+
+  const clear = useCallback(() => {
+    const current = fileRef.current;
+    fileRef.current = null;
+    setFile(null);
+    if (current) {
+      window.setTimeout(() => URL.revokeObjectURL(current.url), 60_000);
+    }
+  }, []);
+
   const run = useCallback(
     async (request: VideoExportRequest) => {
       const state = useStudioStore.getState();
@@ -56,9 +79,22 @@ export function useVideoExport(onDone: () => void) {
           onStage: state.setExportStage,
         });
 
-        await saveVideo(result.blob, fileNameFor(source, result.extension));
-        toast.success("Video exported and saved!");
-        onDone();
+        const fileName = fileNameFor(source, result.extension);
+
+        if (isNative()) {
+          await saveVideo(result.blob, fileName);
+          toast.success("Video exported and saved!");
+          onDone();
+          return;
+        }
+
+        const next: VideoExportFile = {
+          url: URL.createObjectURL(result.blob),
+          fileName,
+          size: result.blob.size,
+        };
+        fileRef.current = next;
+        setFile(next);
       } catch (err) {
         if (isCanceled(err)) {
           toast("Export canceled");
@@ -76,5 +112,5 @@ export function useVideoExport(onDone: () => void) {
     [onDone]
   );
 
-  return run;
+  return { run, file, clear };
 }

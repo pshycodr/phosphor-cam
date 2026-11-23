@@ -17,6 +17,9 @@ export type {
   VideoFps,
 } from "./types";
 
+const EMPTY_EXPORT =
+  "The export produced an empty file. Try a smaller output size or another format.";
+
 /**
  * Export the current Studio render as a video. Uses the offline WebCodecs path
  * when the browser can encode the chosen format, otherwise MediaRecorder.
@@ -25,10 +28,11 @@ export async function exportVideo(
   options: VideoExportOptions
 ): Promise<VideoExportResult> {
   const box = getVideoOutputBox(options.source, options.maxEdge);
+  let result: VideoExportResult | null = null;
 
   if (await canUseStageB(options, box)) {
     try {
-      return await exportStageB(options, box);
+      result = await exportStageB(options, box);
     } catch (err) {
       if (isCanceled(err)) throw err;
       // Setup failures (an unsupported profile, a codec quirk) fall back to the
@@ -40,5 +44,8 @@ export async function exportVideo(
     }
   }
 
-  return exportStageA(options, box);
+  if (!result) result = await exportStageA(options, box);
+  if (result.blob.size === 0) throw new Error(EMPTY_EXPORT);
+
+  return result;
 }

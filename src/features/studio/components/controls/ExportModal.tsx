@@ -15,6 +15,7 @@ import { useModalFocus } from "./export/useModalFocus";
 import { useVideoExport } from "./export/useVideoExport";
 import { useVideoExportCapabilities } from "./export/useVideoExportCapabilities";
 import { VideoExportForm } from "./export/VideoExportForm";
+import { VideoExportResult } from "./export/VideoExportResult";
 
 function ExportModal() {
   const isOpen = useStudioStore((s) => s.isExportModalOpen);
@@ -27,11 +28,18 @@ function ExportModal() {
 
   const panelRef = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setIsOpen(false), [setIsOpen]);
+  const { run: runVideoExport, file, clear } = useVideoExport(close);
+
+  const dismiss = useCallback(() => {
+    clear();
+    setIsOpen(false);
+  }, [clear, setIsOpen]);
 
   const requestClose = useCallback(() => {
     const state = useStudioStore.getState();
 
     if (!state.isExporting) {
+      clear();
       state.setIsExportModalOpen(false);
       return;
     }
@@ -42,14 +50,13 @@ function ExportModal() {
     }
 
     if (window.confirm("Cancel the video export?")) state.exportCancel();
-  }, []);
+  }, [clear]);
 
   useBackHandler(isOpen, requestClose);
   useModalFocus(isOpen, panelRef, requestClose);
 
   const isVideo = source?.kind === "video";
   const capabilities = useVideoExportCapabilities(isOpen && isVideo);
-  const runVideoExport = useVideoExport(close);
   const videoRunning = isExporting && exportCancel !== null;
 
   if (!mounted || !source) return null;
@@ -109,6 +116,8 @@ function ExportModal() {
           {isVideo ? (
             videoRunning ? (
               <ExportProgress />
+            ) : file ? (
+              <VideoExportResult file={file} onDone={dismiss} />
             ) : (
               <VideoExportForm
                 source={source}
@@ -121,7 +130,7 @@ function ExportModal() {
             <ImageExportControls />
           )}
 
-          {!videoRunning && (
+          {!videoRunning && !file && (
             <FrameActions
               source={source}
               settings={settings}

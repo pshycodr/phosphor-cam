@@ -14,7 +14,7 @@ import type { Size } from "@/shared/types";
 import { addAudioTrack, writeAudio } from "./audio";
 import { throwIfCanceled } from "./cancel";
 import { AUDIO_CODEC, VIDEO_CODEC } from "./constants";
-import { estimateBitrate, outputFileName } from "./output";
+import { estimateBitrate } from "./output";
 import { renderFrames } from "./renderFrames";
 import { createTarget } from "./target";
 import type { VideoExportOptions, VideoExportResult } from "./types";
@@ -60,10 +60,7 @@ export async function exportStageB(
     const duration = Math.max(0, source.duration);
     const end = start + duration;
 
-    const { target, finish } = await createTarget(
-      outputFileName(source, extension),
-      `video/${extension}`
-    );
+    const { target, finish } = await createTarget(`video/${extension}`);
     const format =
       container === "mp4"
         ? new Mp4OutputFormat({ fastStart: false })

@@ -8,6 +8,10 @@ import { estimateBitrate } from "./output";
 import { recordStage } from "./recordStage";
 import type { VideoExportOptions, VideoExportResult } from "./types";
 
+/** Off-screen but still rendered, so the decoder keeps producing frames. */
+const OFFSCREEN_STYLE =
+  "position:fixed;left:-10000px;top:0;width:2px;height:2px;";
+
 /**
  * Stage A: real-time recording of the rendered canvas with MediaRecorder.
  * Used when WebCodecs cannot encode the requested format.
@@ -29,6 +33,7 @@ export async function exportStageA(
   }
 
   const extension = mimeType.includes("mp4") ? "mp4" : "webm";
+  const fpsHint = fps === "source" ? 30 : fps;
 
   onStage("rendering");
 
@@ -39,6 +44,8 @@ export async function exportStageA(
   video.playsInline = true;
   video.preload = "auto";
   video.crossOrigin = "anonymous";
+  video.setAttribute("style", OFFSCREEN_STYLE);
+  document.body.appendChild(video);
 
   let audioContext: AudioContext | null = null;
 
@@ -53,20 +60,26 @@ export async function exportStageA(
     const ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) throw new Error("Could not create the export canvas");
 
-    const stream = canvas.captureStream(0);
-    const track = stream.getVideoTracks()[0] as MediaStreamTrack & {
-      requestFrame?: () => void;
-    };
+    let stream = canvas.captureStream(0);
+    let track = stream.getVideoTracks()[0] as
+      | (MediaStreamTrack & { requestFrame?: () => void })
+      | undefined;
+
+    // Without manual frame requests the stream has to sample on its own.
+    if (!track?.requestFrame) {
+      stream.getTracks().forEach((t) => t.stop());
+      stream = canvas.captureStream(fpsHint);
+      track = stream.getVideoTracks()[0] as
+        | (MediaStreamTrack & { requestFrame?: () => void })
+        | undefined;
+    }
+    if (!track) throw new Error("This browser can't record a canvas stream.");
 
     if (keepAudio) audioContext = await captureAudio(video, stream);
 
     const recorder = new MediaRecorder(stream, {
       mimeType,
-      videoBitsPerSecond: estimateBitrate(
-        box.width,
-        box.height,
-        fps === "source" ? 30 : fps
-      ),
+      videoBitsPerSecond: estimateBitrate(box.width, box.height, fpsHint),
     });
 
     const blob = await recordStage({
@@ -85,6 +98,12 @@ export async function exportStageA(
     });
 
     throwIfCanceled(signal);
+    if (blob.size === 0) {
+      throw new Error(
+        "The recorder produced no data. Try another format or a smaller size."
+      );
+    }
+
     onProgress(0.98);
     onStage("saving");
     onProgress(1);
@@ -94,6 +113,7 @@ export async function exportStageA(
     video.pause();
     video.removeAttribute("src");
     video.load();
+    video.remove();
     if (audioContext) await audioContext.close().catch(() => undefined);
   }
 }

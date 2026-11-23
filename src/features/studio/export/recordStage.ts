@@ -17,25 +17,14 @@ interface RecordStageOptions {
   onStage: (stage: "encoding") => void;
 }
 
-async function renderFrame(
-  controller: StudioWorkerController,
-  frame: VideoFrame,
-  video: HTMLVideoElement,
-  settings: AsciiSettings,
-  box: Size
-) {
-  try {
-    return await controller.renderVideoFrame(
-      frame,
-      video.videoWidth,
-      video.videoHeight,
-      video.currentTime,
-      settings,
-      box
-    );
-  } finally {
-    frame.close();
+// `VideoFrame` is not available everywhere; a bitmap works just as well.
+function captureFrame(video: HTMLVideoElement) {
+  if (typeof VideoFrame === "function") {
+    return new VideoFrame(video, {
+      timestamp: Math.round(video.currentTime * 1e6),
+    });
   }
+  return createImageBitmap(video);
 }
 
 /**
@@ -66,15 +55,21 @@ export async function recordStage(options: RecordStageOptions): Promise<Blob> {
 
   let sized = false;
   let inFlight = false;
-
+  let rendered = 0;
+  let firstError: unknown = null;
   const pump = async () => {
     if (inFlight || video.readyState < 2) return;
     inFlight = true;
     try {
-      const frame = new VideoFrame(video, {
-        timestamp: Math.round(video.currentTime * 1e6),
-      });
-      const bitmap = await renderFrame(controller, frame, video, settings, box);
+      const frame = await captureFrame(video);
+      const bitmap = await controller.renderVideoFrame(
+        frame,
+        video.videoWidth,
+        video.videoHeight,
+        video.currentTime,
+        settings,
+        box
+      );
 
       if (!sized) {
         canvas.width = Math.max(2, bitmap.width & ~1);
@@ -85,21 +80,24 @@ export async function recordStage(options: RecordStageOptions): Promise<Blob> {
       ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       bitmap.close();
       track.requestFrame?.();
+      rendered++;
 
       onProgress(
         Math.min(0.95, (video.currentTime / Math.max(duration, 0.001)) * 0.95)
       );
     } catch (err) {
+      firstError ??= err;
       console.error("[Studio] Stage A frame failed", err);
     } finally {
       inFlight = false;
     }
   };
 
+  let frameHandle = 0;
   const onVideoFrame = () => {
     if (signal.aborted) return;
     void pump();
-    video.requestVideoFrameCallback(onVideoFrame);
+    frameHandle = video.requestVideoFrameCallback(onVideoFrame);
   };
 
   const ended = new Promise<void>((resolve) => {
@@ -109,20 +107,39 @@ export async function recordStage(options: RecordStageOptions): Promise<Blob> {
   });
 
   try {
+    // Draw the first frame before recording starts, so the stream never opens
+    // on an empty canvas.
+    await pump();
+
     if (typeof video.requestVideoFrameCallback === "function") {
-      video.requestVideoFrameCallback(onVideoFrame);
+      frameHandle = video.requestVideoFrameCallback(onVideoFrame);
+      cleanup.push(() => video.cancelVideoFrameCallback?.(frameHandle));
     } else {
       const interval = window.setInterval(() => void pump(), 1000 / 30);
       cleanup.push(() => window.clearInterval(interval));
     }
 
     recorder.start(1000);
-    await video.play();
+    try {
+      await video.play();
+    } catch {
+      throw new Error(
+        "Playback was blocked, so the export could not run. Choose Mute and try again."
+      );
+    }
 
     await Promise.race([ended, abortPromise]);
     onStage("encoding");
     recorder.stop();
     await stopped;
+
+    if (rendered === 0) {
+      throw firstError instanceof Error
+        ? firstError
+        : new Error(
+            "No frames could be captured. Try another format or export at a smaller size."
+          );
+    }
 
     return new Blob(chunks, { type: recorder.mimeType });
   } finally {
