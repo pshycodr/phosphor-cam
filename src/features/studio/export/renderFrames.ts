@@ -8,7 +8,7 @@ import {
 import type { AsciiSettings, Size } from "@/shared/types";
 
 import type { StudioWorkerController } from "../worker/StudioWorkerController";
-import { frameStep } from "./output";
+import { frameStep, getBackgroundColor } from "./output";
 import type { VideoFps } from "./types";
 
 type VideoTrack = NonNullable<
@@ -42,12 +42,10 @@ export async function renderFrames(options: RenderFramesOptions) {
   const stagingCtx = staging.getContext("2d", { alpha: false });
   if (!stagingCtx) throw new Error("Could not create the export canvas");
 
+  const background = getBackgroundColor(settings);
   const step = frameStep(fps);
   let nextTick = 0;
   let index = 0;
-  let outW = box.width;
-  let outH = box.height;
-  let sized = false;
 
   for await (const sample of sink.samples(start, end)) {
     if (signal.aborted) {
@@ -92,17 +90,9 @@ export async function renderFrames(options: RenderFramesOptions) {
       sample.close();
     }
 
-    if (!sized) {
-      outW = Math.max(2, bitmap.width & ~1);
-      outH = Math.max(2, bitmap.height & ~1);
-      if (staging.width !== outW || staging.height !== outH) {
-        staging.width = outW;
-        staging.height = outH;
-      }
-      sized = true;
-    }
-
-    stagingCtx.drawImage(bitmap, 0, 0, outW, outH);
+    stagingCtx.fillStyle = background;
+    stagingCtx.fillRect(0, 0, box.width, box.height);
+    stagingCtx.drawImage(bitmap, 0, 0, box.width, box.height);
     bitmap.close();
 
     const timestamp = step > 0 ? index * step : relative;
@@ -126,8 +116,7 @@ export async function renderFrames(options: RenderFramesOptions) {
     );
   }
 
-  if (!sized) throw new Error("No video frames could be decoded.");
   if (index === 0) throw new Error("This video has no readable frames.");
 
-  return { width: outW, height: outH, count: index };
+  return { width: box.width, height: box.height, count: index };
 }

@@ -1,6 +1,7 @@
 import type { AsciiSettings, Size } from "@/shared/types";
 
 import type { StudioWorkerController } from "../worker/StudioWorkerController";
+import { getBackgroundColor } from "./output";
 
 interface RecordStageOptions {
   recorder: MediaRecorder;
@@ -53,7 +54,7 @@ export async function recordStage(options: RecordStageOptions): Promise<Blob> {
     cleanup.push(() => signal.removeEventListener("abort", onAbort));
   });
 
-  let sized = false;
+  const background = getBackgroundColor(settings);
   let inFlight = false;
   let rendered = 0;
   let firstError: unknown = null;
@@ -71,12 +72,8 @@ export async function recordStage(options: RecordStageOptions): Promise<Blob> {
         box
       );
 
-      if (!sized) {
-        canvas.width = Math.max(2, bitmap.width & ~1);
-        canvas.height = Math.max(2, bitmap.height & ~1);
-        sized = true;
-      }
-
+      ctx.fillStyle = background;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       bitmap.close();
       track.requestFrame?.();

@@ -1,6 +1,6 @@
 import type { AsciiSettings, RendererInstance, Size } from "@/shared/types";
 
-import { ExportRenderer } from "./exportRender";
+import { ExportRenderer, type PreviewGrid } from "./exportRender";
 import type { StudioFrame } from "./protocol";
 
 export interface WorkerState {
@@ -13,6 +13,7 @@ export interface WorkerState {
   isVideo: boolean;
   lastFrameIndex: number;
   targetSize: Size;
+  previewGrid: PreviewGrid | null;
   exportRenderer: ExportRenderer;
 }
 
@@ -27,6 +28,7 @@ export function createWorkerState(): WorkerState {
     isVideo: false,
     lastFrameIndex: 0,
     targetSize: { width: 0, height: 0 },
+    previewGrid: null,
     exportRenderer: new ExportRenderer(),
   };
 }

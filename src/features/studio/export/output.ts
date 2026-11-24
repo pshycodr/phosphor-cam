@@ -1,7 +1,13 @@
-import type { Size } from "@/shared/types";
+import type { AsciiSettings, Size } from "@/shared/types";
 
 import type { LoadedVideoSource } from "../media/types";
 import type { VideoFps } from "./types";
+
+export function getBackgroundColor(settings: AsciiSettings): string {
+  return settings.invert
+    ? settings.color.foreground
+    : settings.color.background;
+}
 
 /** Long-edge cap, rounded to even pixels for H.264 compatibility. */
 export function getVideoOutputBox(

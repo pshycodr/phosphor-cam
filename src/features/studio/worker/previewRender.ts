@@ -24,15 +24,17 @@ interface PreviewOptions {
   frameIndex: number;
 }
 
-export function renderPreview(options: PreviewOptions) {
+export function renderPreview(
+  options: PreviewOptions
+): { cols: number; rows: number } | null {
   const { canvas, ctx, renderer, frame, sourceSize, targetSize, settings } =
     options;
-  if (targetSize.width <= 0 || targetSize.height <= 0) return;
+  if (targetSize.width <= 0 || targetSize.height <= 0) return null;
 
   const cellSize = settings.fontSize || 10;
   const { srcW, srcH } = getCellGrid(sourceSize, targetSize, cellSize);
   const imageData = downsampleFrame(frame, srcW, srcH, scratch);
-  if (!imageData) return;
+  if (!imageData) return null;
 
   const renderOptions: RenderOptions | undefined = options.isVideo
     ? { temporalStable: true, frameIndex: options.frameIndex }
@@ -40,4 +42,6 @@ export function renderPreview(options: PreviewOptions) {
 
   renderer.render(imageData, ctx, settings, cellSize, renderOptions);
   runEffectPipeline(canvas, ctx, settings, renderOptions);
+
+  return { cols: srcW, rows: srcH };
 }

@@ -20,7 +20,7 @@ function renderPreviewNow(state: WorkerState) {
   const { canvas, ctx, settings, sourceFrame, getRenderer } = state;
   if (!canvas || !ctx || !settings || !sourceFrame || !getRenderer) return;
 
-  renderPreview({
+  const grid = renderPreview({
     canvas,
     ctx,
     renderer: getRenderer(settings.renderMode),
@@ -31,6 +31,8 @@ function renderPreviewNow(state: WorkerState) {
     isVideo: state.isVideo,
     frameIndex: state.lastFrameIndex,
   });
+
+  if (grid) state.previewGrid = grid;
 }
 
 export async function handleMessage(msg: ToStudioWorker, state: WorkerState) {
@@ -99,10 +101,10 @@ export async function handleMessage(msg: ToStudioWorker, state: WorkerState) {
       try {
         const bitmap = state.exportRenderer.render(
           msg.frame,
-          { width: msg.width, height: msg.height },
           msg.time,
           msg.settings,
-          msg.outputSize
+          msg.outputSize,
+          state.previewGrid
         );
         post({ type: "frameBitmap", id: msg.id, bitmap });
       } finally {
