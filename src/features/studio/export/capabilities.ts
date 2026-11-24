@@ -2,7 +2,6 @@ import {
   ALL_FORMATS,
   BlobSource,
   Input,
-  canEncodeAudio,
   canEncodeVideo,
   type AudioCodec,
 } from "mediabunny";
@@ -40,18 +39,17 @@ export async function getVideoExportCapabilities(): Promise<VideoExportCapabilit
 
   const webCodecs = hasWebCodecs();
 
-  const [avc, vp9, aac, opus] = webCodecs
+  const [avc, vp9] = webCodecs
     ? await Promise.all([
         canEncodeVideo("avc", { width: 1280, height: 720 }).catch(() => false),
         canEncodeVideo("vp9", { width: 1280, height: 720 }).catch(() => false),
-        canEncodeAudio("aac").catch(() => false),
-        canEncodeAudio("opus").catch(() => false),
       ])
-    : [false, false, false, false];
+    : [false, false];
 
+  // Audio may pass through, so only the video codec gates a container.
   return {
-    mp4: MIME_CANDIDATES.mp4.some(canRecord) || (avc && aac),
-    webm: MIME_CANDIDATES.webm.some(canRecord) || (vp9 && opus),
+    mp4: MIME_CANDIDATES.mp4.some(canRecord) || avc,
+    webm: MIME_CANDIDATES.webm.some(canRecord) || vp9,
     webCodecs,
   };
 }
