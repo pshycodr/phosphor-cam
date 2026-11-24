@@ -18,6 +18,7 @@ export interface GlowPassOptions {
   contrast?: number;
   /** Fraction of canvas size to blur at (0-1). Lower = cheaper & softer. */
   downsample?: number;
+  scale?: number;
   /** CSS color. Tints the copy via "multiply" before blurring - black
    *  stays black, so this only colors regions that already had content. */
   tint?: string;

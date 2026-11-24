@@ -18,6 +18,8 @@ export interface RenderOptions {
   temporalStable?: boolean;
   /** Monotonic frame index, used to seed deterministic grain. */
   frameIndex?: number;
+  /** Effect size relative to the preview. */
+  effectScale?: number;
 }
 
 export interface RendererInstance {

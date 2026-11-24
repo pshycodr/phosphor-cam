@@ -14,7 +14,12 @@ import { applyVignette } from "./vignette";
 
 export interface EffectPipelineEntry {
   key: EffectKey;
-  apply: (canvas: AnyCanvas, ctx: Ctx2D, intensity: number) => void;
+  apply: (
+    canvas: AnyCanvas,
+    ctx: Ctx2D,
+    intensity: number,
+    scale: number
+  ) => void;
 }
 
 export const EFFECT_PIPELINE: EffectPipelineEntry[] = [
@@ -33,6 +38,8 @@ export function runEffectPipeline(
   settings: AsciiSettings,
   options?: RenderOptions
 ): void {
+  const scale = options?.effectScale ?? 1;
+
   for (const { key, apply } of EFFECT_PIPELINE) {
     const effect = settings.effects[key];
     if (!effect.enabled) continue;
@@ -44,11 +51,12 @@ export function runEffectPipeline(
         canvas,
         ctx,
         effect.intensity,
-        options?.temporalStable ? (options.frameIndex ?? 0) : undefined
+        options?.temporalStable ? (options.frameIndex ?? 0) : undefined,
+        scale
       );
       continue;
     }
 
-    apply(canvas, ctx, effect.intensity);
+    apply(canvas, ctx, effect.intensity, scale);
   }
 }

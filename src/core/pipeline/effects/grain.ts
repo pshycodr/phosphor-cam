@@ -31,7 +31,8 @@ export function applyGrain(
   canvas: AnyCanvas,
   ctx: Ctx2D,
   intensity = 0.4,
-  seed?: number
+  seed?: number,
+  scale = 1
 ) {
   if (!grainTiles) grainTiles = buildGrainTiles();
   grainFrame++;
@@ -50,7 +51,13 @@ export function applyGrain(
   ctx.save();
   ctx.globalCompositeOperation = "overlay";
   ctx.globalAlpha = 0.5 * intensity;
+  if (scale !== 1) ctx.scale(scale, scale);
   ctx.fillStyle = pattern;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillRect(
+    0,
+    0,
+    Math.ceil(canvas.width / scale),
+    Math.ceil(canvas.height / scale)
+  );
   ctx.restore();
 }
