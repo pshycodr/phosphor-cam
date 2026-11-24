@@ -10,6 +10,8 @@ import type { StudioWorkerController } from "../worker/StudioWorkerController";
 
 export type VideoExportStage = ExportStage | null;
 
+export type PlaybackHold = "settings" | "export" | null;
+
 export interface StudioState {
   source: StudioSource | null;
   /** True when the loaded media was replaced in this session. */
@@ -32,6 +34,7 @@ export interface StudioState {
   isMuted: boolean;
   isLooping: boolean;
   videoError: string | null;
+  playbackHold: PlaybackHold;
 
   // Actions
   setWorkerController: (controller: StudioWorkerController | null) => void;
@@ -77,6 +80,7 @@ export interface StudioState {
   setIsMuted: (muted: boolean) => void;
   setIsLooping: (looping: boolean) => void;
   setVideoError: (error: string | null) => void;
+  setPlaybackHold: (hold: PlaybackHold) => void;
   /** Drops the loaded media, its undo history and the current worker session. */
   discardSession: () => void;
 }

@@ -3,6 +3,7 @@ import { useEffect, useMemo } from "react";
 import { useStudioStore } from "../store/studioStore";
 import type { StudioWorkerController } from "../worker/StudioWorkerController";
 import type { LoadedVideoSource } from "./types";
+import { useSettingsPlaybackHold } from "./useSettingsPlaybackHold";
 import { useVideoElementEvents } from "./useVideoElementEvents";
 import { useVideoFramePump } from "./useVideoFramePump";
 import { useVideoFrameSender } from "./useVideoFrameSender";
@@ -23,12 +24,14 @@ export function useVideoPlayback(
   const isPlaying = useStudioStore((s) => s.isPlaying);
   const isMuted = useStudioStore((s) => s.isMuted);
   const isLooping = useStudioStore((s) => s.isLooping);
+  const playbackHold = useStudioStore((s) => s.playbackHold);
   const setIsPlaying = useStudioStore((s) => s.setIsPlaying);
   const setVideoError = useStudioStore((s) => s.setVideoError);
 
   const sendFrame = useVideoFrameSender(controller);
   useVideoElementEvents(video, sendFrame);
   useVideoFramePump(video, controller, sendFrame);
+  useSettingsPlaybackHold(video);
 
   // Load the source and release the element when it is replaced or unmounted.
   useEffect(() => {
@@ -62,7 +65,7 @@ export function useVideoPlayback(
 
   useEffect(() => {
     if (!video) return;
-    if (!isPlaying) {
+    if (!isPlaying || playbackHold) {
       video.pause();
       return;
     }
@@ -72,7 +75,7 @@ export function useVideoPlayback(
       setIsPlaying(false);
     };
     void video.play().catch(onFailure);
-  }, [video, isPlaying, setIsPlaying, setVideoError]);
+  }, [video, isPlaying, playbackHold, setIsPlaying, setVideoError]);
 
   // Show the first frame even when the clip is paused and the controller was
   // created after the media finished loading.

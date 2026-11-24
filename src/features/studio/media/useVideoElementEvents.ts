@@ -15,7 +15,10 @@ export function useVideoElementEvents(
     if (!video) return;
 
     const onPlay = () => setIsPlaying(true);
-    const onPause = () => setIsPlaying(false);
+    const onPause = () => {
+      if (!useStudioStore.getState().playbackHold) setIsPlaying(false);
+      if (video.isConnected) void sendFrame(video);
+    };
     const onEnded = () => setIsPlaying(false);
     const onError = () => {
       setVideoError(describeVideoError(video));

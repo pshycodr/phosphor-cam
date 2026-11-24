@@ -3,4 +3,5 @@ export const IDLE_TRANSPORT = {
   isMuted: true,
   isLooping: false,
   videoError: null,
+  playbackHold: null,
 } as const;
