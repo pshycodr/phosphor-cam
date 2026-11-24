@@ -62,6 +62,7 @@ export function useVideoExport(onDone: () => void) {
       }
 
       const abort = new AbortController();
+      state.setPlaybackHold("export");
       state.setIsExporting(true);
       state.setExportCancel(() => abort.abort());
 
@@ -107,6 +108,9 @@ export function useVideoExport(onDone: () => void) {
         );
       } finally {
         state.setIsExporting(false);
+        if (useStudioStore.getState().playbackHold === "export") {
+          useStudioStore.getState().setPlaybackHold(null);
+        }
       }
     },
     [onDone]
