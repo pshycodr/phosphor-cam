@@ -1,7 +1,10 @@
 import type { AsciiSettings, Size } from "@/shared/types";
+import { estimateVideoBitrate } from "@/shared/utils/videoBitrate";
 
 import type { LoadedVideoSource } from "../media/types";
 import type { VideoFps } from "./types";
+
+export const estimateBitrate = estimateVideoBitrate;
 
 export function getBackgroundColor(settings: AsciiSettings): string {
   return settings.invert
@@ -24,11 +27,6 @@ export function getVideoOutputBox(
   };
 }
 
-export function estimateBitrate(width: number, height: number, fps: number) {
-  return Math.min(24e6, Math.max(3e6, Math.round(width * height * fps * 0.11)));
-}
-
-/** Rough output size in bytes, used for the pre-export warning only. */
 export function estimateVideoSize(
   source: LoadedVideoSource,
   maxEdge: number,
