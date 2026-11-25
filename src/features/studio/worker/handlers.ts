@@ -1,7 +1,8 @@
+import { createRendererCache } from "@/core/renderers/cache";
+
 import { handleFrameOutput } from "./frameOutputs";
 import { renderPreview } from "./previewRender";
 import type { FromStudioWorker, ToStudioWorker } from "./protocol";
-import { createRendererCache } from "./rendererCache";
 import type { WorkerState } from "./state";
 
 type PostMessage = (msg: FromStudioWorker, transfer: Transferable[]) => void;

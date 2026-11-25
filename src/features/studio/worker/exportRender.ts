@@ -1,9 +1,9 @@
 import { downsampleFrame } from "@/core/pipeline/downsample";
 import { runEffectPipeline } from "@/core/pipeline/effects";
+import { createRendererCache } from "@/core/renderers/cache";
 import type { AsciiSettings, RendererInstance, Size } from "@/shared/types";
 
 import type { StudioFrame } from "./protocol";
-import { createRendererCache } from "./rendererCache";
 
 const scratch = new OffscreenCanvas(1, 1);
 

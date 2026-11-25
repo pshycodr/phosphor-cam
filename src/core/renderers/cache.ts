@@ -1,5 +1,6 @@
-import { RENDERERS } from "@/core/renderers/registry";
 import type { RendererInstance, RenderMode } from "@/shared/types";
+
+import { RENDERERS } from "./registry";
 
 /** One renderer instance per mode for a single canvas. */
 export function createRendererCache(canvas: OffscreenCanvas) {
