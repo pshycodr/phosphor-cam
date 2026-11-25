@@ -1,18 +1,18 @@
 export const CONTAINERS = [
   { key: "mp4", label: "MP4" },
-  { key: "webm", label: "WEBM" },
+  { key: "webm", label: "WebM" },
 ] as const;
 
 export const SIZES = [
   { key: "720", label: "720p" },
   { key: "1080", label: "1080p" },
-  { key: "source", label: "Source" },
+  { key: "source", label: "Original" },
 ] as const;
 
 export const RATES = [
-  { key: "source", label: "Source" },
-  { key: "30", label: "30" },
-  { key: "24", label: "24" },
+  { key: "source", label: "Original" },
+  { key: "30", label: "30 fps" },
+  { key: "24", label: "24 fps" },
 ] as const;
 
 export const AUDIO = [

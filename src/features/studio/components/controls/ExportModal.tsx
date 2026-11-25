@@ -109,7 +109,7 @@ function ExportModal() {
         <div className="space-y-2.5 px-5 pt-4 pb-5">
           <p id="export-desc" className="sr-only">
             {isVideo
-              ? "Choose a container, output size, frame rate and audio, then export the video or save the current frame."
+              ? "Choose a format, resolution, frame rate and audio, then export the video or save the current frame."
               : "Choose a capture format and scale, then save the current render, copy it to the clipboard, or copy its ASCII text."}
           </p>
 

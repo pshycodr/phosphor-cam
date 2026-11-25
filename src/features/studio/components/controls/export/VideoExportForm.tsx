@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { Film, Loader2 } from "lucide-react";
 
 import { Button } from "@/shared/ui/buttons";
-import { Segmented } from "@/shared/ui/controls";
+import { Field, Segmented } from "@/shared/ui/controls";
 
 import {
   estimateVideoSize,
@@ -24,7 +24,7 @@ import {
   type SizeKey,
 } from "./videoOptions";
 
-/** Container, size, frame rate and audio for a video export. */
+/** Format, resolution, frame rate and audio for a video export. */
 export function VideoExportForm({
   source,
   capabilities,
@@ -74,48 +74,51 @@ export function VideoExportForm({
   }
 
   return (
-    <div className="space-y-3 rounded-xl border border-line/80 bg-ink-3/40 px-3.5 py-3">
-      <div className="flex items-baseline justify-between gap-3">
-        <p className="text-[11px] text-paper">Video</p>
-        <span className="font-mono text-[11px] text-faint tabular-nums">
-          {box.width} × {box.height}
-        </span>
-      </div>
+    <div className="space-y-3.5 rounded-xl border border-line/80 bg-ink-3/40 px-3.5 py-3.5">
+      <Field label="Format">
+        <Segmented
+          label="Format"
+          options={containers}
+          value={container}
+          onChange={(next) => setPickedContainer(next as VideoContainer)}
+        />
+      </Field>
 
-      <Segmented
-        label="Container"
-        options={containers}
-        value={container}
-        onChange={(next) => setPickedContainer(next as VideoContainer)}
-      />
+      <Field label="Resolution" value={`${box.width} × ${box.height} px`}>
+        <Segmented
+          label="Resolution"
+          options={SIZES}
+          value={size}
+          onChange={(next) => setSize(next as SizeKey)}
+        />
+      </Field>
 
-      <Segmented
-        label="Output size"
-        options={SIZES}
-        value={size}
-        onChange={(next) => setSize(next as SizeKey)}
-      />
-
-      <Segmented
-        label="Frame rate"
-        options={RATES}
-        value={rate}
-        onChange={(next) => setRate(next as RateKey)}
-      />
+      <Field label="Frame rate">
+        <Segmented
+          label="Frame rate"
+          options={RATES}
+          value={rate}
+          onChange={(next) => setRate(next as RateKey)}
+        />
+      </Field>
 
       {source.hasAudio !== false && (
-        <Segmented
-          label="Audio"
-          options={AUDIO}
-          value={keepAudio ? "keep" : "mute"}
-          onChange={(next) => setKeepAudioChoice(next === "keep")}
-        />
+        <Field label="Audio" value={keepAudio ? "Included" : "Muted"}>
+          <Segmented
+            label="Audio"
+            options={AUDIO}
+            value={keepAudio ? "keep" : "mute"}
+            onChange={(next) => setKeepAudioChoice(next === "keep")}
+          />
+        </Field>
       )}
 
-      <p className="font-mono text-[10px] text-faint tabular-nums">
-        ~{formatBytes(estimate)} ·{" "}
-        {rate === "source" ? "source rate" : `${rate} fps`}
-      </p>
+      <div className="flex items-baseline justify-between gap-3 border-t border-line/60 pt-3">
+        <span className="text-[11px] text-faint">Estimated size</span>
+        <span className="font-mono text-[11px] text-paper tabular-nums">
+          ~{formatBytes(estimate)}
+        </span>
+      </div>
 
       {(tooLong || tooLarge) && (
         <p className="text-[10px] leading-relaxed text-alert">
