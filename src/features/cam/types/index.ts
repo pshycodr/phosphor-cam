@@ -27,7 +27,10 @@ export type ToWorker =
   | { type: "resize"; width: number; height: number }
   | { type: "frame"; bitmap: ImageBitmap }
   | { type: "getAscii"; id: number; bitmap: ImageBitmap }
-  | { type: "capture"; id: number; bitmap: ImageBitmap; outputSize: Size };
+  | { type: "capture"; id: number; bitmap: ImageBitmap; outputSize: Size }
+  | { type: "recordStart"; width: number; height: number }
+  | { type: "recordStop" }
+  | { type: "recordAck" };
 
 export type FromWorker =
   | { type: "ready" }
@@ -35,4 +38,5 @@ export type FromWorker =
   | { type: "stats"; stats: ProcessingStats }
   | { type: "ascii"; id: number; text: string }
   | { type: "captured"; id: number; blob: Blob | null }
+  | { type: "recordFrame"; bitmap: ImageBitmap }
   | { type: "error"; message: string; id?: number };

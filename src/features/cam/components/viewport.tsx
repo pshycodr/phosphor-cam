@@ -11,6 +11,7 @@ import {
 
 import { useMediaQuery } from "@/shared/components/settings/common/useMediaQuery";
 import { RENDER_MODES } from "@/shared/constants/settings";
+import type { Size } from "@/shared/types";
 
 import { useCameraSource } from "../hooks/useCameraSource";
 import { useViewfinderGestures } from "../hooks/useViewfinderGestures";
@@ -22,7 +23,11 @@ import { RenderWorkerController } from "../worker/Renderworkercontroller";
 export interface ViewportHandle {
   captureImage: () => Promise<string>;
   getAsciiText: () => Promise<string>;
-  getCanvas: () => HTMLCanvasElement | null;
+  beginRecording: (
+    size: Size,
+    onFrame: (bitmap: ImageBitmap) => void
+  ) => boolean;
+  endRecording: () => void;
 }
 interface ViewportProps {
   stream: MediaStream | null;
@@ -72,6 +77,7 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(
     const videoRef = useRef<HTMLVideoElement>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const controllerRef = useRef<RenderWorkerController | null>(null);
+    const recordFrameRef = useRef<((bitmap: ImageBitmap) => void) | null>(null);
     const [stageSize, setStageSize] = useState(canvasSize);
     const isMobile = useMediaQuery("(max-width: 639px)");
     const isLandscape = useMediaQuery("(orientation: landscape)");
@@ -215,6 +221,14 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(
 
       const controller = new RenderWorkerController(canvas, {
         onStats: (s) => useStatsStore.getState().setStats(s),
+        onRecordFrame: (bitmap) => {
+          try {
+            recordFrameRef.current?.(bitmap);
+          } finally {
+            bitmap.close();
+            controllerRef.current?.acknowledgeRecordFrame();
+          }
+        },
       });
       controllerRef.current = controller;
 
@@ -258,8 +272,6 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(
     useImperativeHandle(
       ref,
       () => ({
-        getCanvas: () => canvasRef.current,
-
         captureImage: async () => {
           const controller = controllerRef.current;
           const frame = sourceRef.current.getFrame();
@@ -273,6 +285,19 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(
           const frame = sourceRef.current.getFrame();
           if (!controller || !frame) return "";
           return controller.getAsciiText(frame);
+        },
+
+        beginRecording: (size, onFrame) => {
+          const controller = controllerRef.current;
+          if (!controller?.isReady()) return false;
+          recordFrameRef.current = onFrame;
+          controller.startRecording(size.width, size.height);
+          return true;
+        },
+
+        endRecording: () => {
+          recordFrameRef.current = null;
+          controllerRef.current?.stopRecording();
         },
       }),
       []

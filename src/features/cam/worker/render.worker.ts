@@ -1,5 +1,6 @@
 import { downsampleFrame } from "@/core/pipeline/downsample";
 import { runEffectPipeline } from "@/core/pipeline/effects";
+import { createRendererCache } from "@/core/renderers/cache";
 import { RENDERERS } from "@/core/renderers/registry";
 import type {
   AsciiSettings,
@@ -17,12 +18,27 @@ const scratch = new OffscreenCanvas(1, 1);
 let settings: AsciiSettings | null = null;
 let targetSize: Size = { width: 0, height: 0 }; // old canvasSize
 
+interface RecordTarget {
+  canvas: OffscreenCanvas;
+  ctx: OffscreenCanvasRenderingContext2D;
+  getRenderer: (mode: RenderMode) => RendererInstance;
+  width: number;
+  height: number;
+}
+
+let record: RecordTarget | null = null;
+let recordInFlight = false;
+const recordScratch = new OffscreenCanvas(1, 1);
+
 const instances = new Map<RenderMode, RendererInstance>();
 
 let frameCount = 0;
 let statsWindowStart = 0;
 
-const post = (msg: FromWorker) => self.postMessage(msg);
+type PostMessage = (msg: FromWorker, transfer: Transferable[]) => void;
+
+const post = (msg: FromWorker, transfer: Transferable[] = []) =>
+  (self.postMessage as unknown as PostMessage)(msg, transfer);
 
 function getRenderer(mode: RenderMode): RendererInstance {
   let instance = instances.get(mode);
@@ -31,6 +47,29 @@ function getRenderer(mode: RenderMode): RendererInstance {
     instances.set(mode, instance);
   }
   return instance;
+}
+
+function renderRecording(bitmap: ImageBitmap) {
+  if (!record || recordInFlight || !settings) return;
+
+  const previewCell = settings.fontSize || 10;
+  const cols = Math.max(1, Math.floor(targetSize.width / previewCell));
+  const cell = record.width / cols;
+  const rows = Math.max(1, Math.floor(record.height / cell));
+  const effectScale = cell / previewCell;
+
+  const imageData = downsampleFrame(bitmap, cols, rows, recordScratch);
+  if (!imageData) return;
+
+  const options = { effectScale };
+  record
+    .getRenderer(settings.renderMode)
+    .render(imageData, record.ctx, settings, cell, options);
+  runEffectPipeline(record.canvas, record.ctx, settings, options);
+
+  const recorded = record.canvas.transferToImageBitmap();
+  recordInFlight = true;
+  post({ type: "recordFrame", bitmap: recorded }, [recorded]);
 }
 
 function renderFrame(bitmap: ImageBitmap) {
@@ -47,6 +86,7 @@ function renderFrame(bitmap: ImageBitmap) {
 
   getRenderer(settings.renderMode).render(imageData, ctx, settings, cellSize);
   runEffectPipeline(canvas, ctx, settings);
+  renderRecording(bitmap);
 
   const now = performance.now();
   frameCount++;
@@ -91,6 +131,33 @@ self.onmessage = async (event: MessageEvent<ToWorker>) => {
           canvas.height = msg.height;
         }
         targetSize = { width: msg.width, height: msg.height };
+        break;
+
+      case "recordStart": {
+        const recordCanvas = new OffscreenCanvas(msg.width, msg.height);
+        const recordCtx = recordCanvas.getContext("2d", { alpha: false });
+        if (!recordCtx) {
+          post({ type: "error", message: "failed to get recording context" });
+          return;
+        }
+        record = {
+          canvas: recordCanvas,
+          ctx: recordCtx,
+          getRenderer: createRendererCache(recordCanvas),
+          width: msg.width,
+          height: msg.height,
+        };
+        recordInFlight = false;
+        break;
+      }
+
+      case "recordStop":
+        record = null;
+        recordInFlight = false;
+        break;
+
+      case "recordAck":
+        recordInFlight = false;
         break;
 
       case "frame": {
