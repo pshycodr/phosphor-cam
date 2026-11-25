@@ -25,9 +25,14 @@ export function sendPreviewFrame(
   const id = ctx.nextId();
   return new Promise<void>((resolve) => {
     ctx.queues.frames.add(id, resolve);
-    ctx.send({ type: "setFrame", id, frame, width, height, time }, [
-      frame as unknown as Transferable,
-    ]);
+    try {
+      ctx.send({ type: "setFrame", id, frame, width, height, time }, [
+        frame as unknown as Transferable,
+      ]);
+    } catch {
+      ctx.queues.frames.settle(id);
+      frame.close();
+    }
   });
 }
 
@@ -48,19 +53,27 @@ export function sendRenderFrame(
   const id = ctx.nextId();
   return new Promise<ImageBitmap>((resolve, reject) => {
     ctx.queues.bitmaps.add(id, { resolve, reject });
-    ctx.send(
-      {
-        type: "renderFrame",
+    try {
+      ctx.send(
+        {
+          type: "renderFrame",
+          id,
+          frame,
+          width,
+          height,
+          time,
+          settings: JSON.parse(JSON.stringify(settings)),
+          outputSize,
+        },
+        [frame as unknown as Transferable]
+      );
+    } catch (err) {
+      ctx.queues.bitmaps.reject(
         id,
-        frame,
-        width,
-        height,
-        time,
-        settings: JSON.parse(JSON.stringify(settings)),
-        outputSize,
-      },
-      [frame as unknown as Transferable]
-    );
+        err instanceof Error ? err : new Error(String(err))
+      );
+      frame.close();
+    }
   });
 }
 

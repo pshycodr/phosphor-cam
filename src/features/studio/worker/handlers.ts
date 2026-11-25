@@ -4,7 +4,10 @@ import type { FromStudioWorker, ToStudioWorker } from "./protocol";
 import { createRendererCache } from "./rendererCache";
 import type { WorkerState } from "./state";
 
-const post = (msg: FromStudioWorker) => self.postMessage(msg);
+type PostMessage = (msg: FromStudioWorker, transfer: Transferable[]) => void;
+
+const post = (msg: FromStudioWorker, transfer: Transferable[] = []) =>
+  (self.postMessage as unknown as PostMessage)(msg, transfer);
 
 function releaseSource(state: WorkerState) {
   if (!state.sourceFrame) return;
@@ -106,7 +109,12 @@ export async function handleMessage(msg: ToStudioWorker, state: WorkerState) {
           msg.outputSize,
           state.previewGrid
         );
-        post({ type: "frameBitmap", id: msg.id, bitmap });
+        try {
+          post({ type: "frameBitmap", id: msg.id, bitmap }, [bitmap]);
+        } catch (err) {
+          bitmap.close();
+          throw err;
+        }
       } finally {
         try {
           msg.frame.close();
