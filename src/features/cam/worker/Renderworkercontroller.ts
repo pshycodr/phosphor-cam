@@ -6,7 +6,6 @@ type Pending<T> = { resolve: (v: T) => void; reject: (e: Error) => void };
 
 export interface ControllerOptions {
   onStats?: (stats: ProcessingStats) => void;
-  onRecordFrame?: (bitmap: ImageBitmap) => void;
 }
 
 export class RenderWorkerController {
@@ -18,7 +17,6 @@ export class RenderWorkerController {
   private pendingAscii = new Map<number, Pending<string>>();
   private pendingCapture = new Map<number, Pending<Blob | null>>();
   private onStats?: (stats: ProcessingStats) => void;
-  private onRecordFrame?: (bitmap: ImageBitmap) => void;
 
   constructor(canvas: HTMLCanvasElement, options: ControllerOptions = {}) {
     if (typeof canvas.transferControlToOffscreen !== "function") {
@@ -27,7 +25,6 @@ export class RenderWorkerController {
       );
     }
     this.onStats = options.onStats;
-    this.onRecordFrame = options.onRecordFrame;
 
     this.worker = new Worker(new URL("./render.worker.ts", import.meta.url), {
       type: "module",
@@ -64,10 +61,6 @@ export class RenderWorkerController {
       case "captured":
         this.pendingCapture.get(msg.id)?.resolve(msg.blob);
         this.pendingCapture.delete(msg.id);
-        break;
-      case "recordFrame":
-        if (this.onRecordFrame) this.onRecordFrame(msg.bitmap);
-        else msg.bitmap.close();
         break;
       case "error": {
         console.error("[render.worker]", msg.message);
@@ -123,16 +116,16 @@ export class RenderWorkerController {
     this.send({ type: "resize", width, height });
   }
 
-  startRecording(width: number, height: number) {
-    this.send({ type: "recordStart", width, height });
+  setRecordSink(port: MessagePort) {
+    this.send({ type: "recordSink", port }, [port]);
+  }
+
+  startRecording() {
+    this.send({ type: "recordStart" });
   }
 
   stopRecording() {
     this.send({ type: "recordStop" });
-  }
-
-  acknowledgeRecordFrame() {
-    this.send({ type: "recordAck" });
   }
 
   async getAsciiText(frame: ImageBitmapSource): Promise<string> {

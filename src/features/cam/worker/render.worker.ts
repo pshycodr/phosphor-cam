@@ -1,6 +1,5 @@
 import { downsampleFrame } from "@/core/pipeline/downsample";
 import { runEffectPipeline } from "@/core/pipeline/effects";
-import { createRendererCache } from "@/core/renderers/cache";
 import { RENDERERS } from "@/core/renderers/registry";
 import type {
   AsciiSettings,
@@ -11,6 +10,8 @@ import type {
 
 import type { FromWorker, ToWorker } from "../types";
 
+const RECORD_INTERVAL = 1000 / 30;
+
 let canvas: OffscreenCanvas | null = null;
 let ctx: OffscreenCanvasRenderingContext2D | null = null;
 const scratch = new OffscreenCanvas(1, 1);
@@ -18,17 +19,10 @@ const scratch = new OffscreenCanvas(1, 1);
 let settings: AsciiSettings | null = null;
 let targetSize: Size = { width: 0, height: 0 }; // old canvasSize
 
-interface RecordTarget {
-  canvas: OffscreenCanvas;
-  ctx: OffscreenCanvasRenderingContext2D;
-  getRenderer: (mode: RenderMode) => RendererInstance;
-  width: number;
-  height: number;
-}
-
-let record: RecordTarget | null = null;
-let recordInFlight = false;
-const recordScratch = new OffscreenCanvas(1, 1);
+let recordPort: MessagePort | null = null;
+let recording = false;
+let recordBusy = false;
+let recordLast = -Infinity;
 
 const instances = new Map<RenderMode, RendererInstance>();
 
@@ -49,46 +43,39 @@ function getRenderer(mode: RenderMode): RendererInstance {
   return instance;
 }
 
-function renderRecording(bitmap: ImageBitmap) {
-  if (!record || recordInFlight || !settings) return;
+function forwardRecording(bitmap: ImageBitmap, cols: number, now: number) {
+  if (!recording || !recordPort || recordBusy) return false;
+  if (now - recordLast < RECORD_INTERVAL) return false;
 
-  const previewCell = settings.fontSize || 10;
-  const cols = Math.max(1, Math.floor(targetSize.width / previewCell));
-  const cell = record.width / cols;
-  const rows = Math.max(1, Math.floor(record.height / cell));
-  const effectScale = cell / previewCell;
+  try {
+    recordPort.postMessage({ type: "frame", bitmap, cols }, [bitmap]);
+  } catch {
+    return false;
+  }
 
-  const imageData = downsampleFrame(bitmap, cols, rows, recordScratch);
-  if (!imageData) return;
-
-  const options = { effectScale };
-  record
-    .getRenderer(settings.renderMode)
-    .render(imageData, record.ctx, settings, cell, options);
-  runEffectPipeline(record.canvas, record.ctx, settings, options);
-
-  const recorded = record.canvas.transferToImageBitmap();
-  recordInFlight = true;
-  post({ type: "recordFrame", bitmap: recorded }, [recorded]);
+  recordBusy = true;
+  recordLast = now;
+  return true;
 }
 
 function renderFrame(bitmap: ImageBitmap) {
-  if (!canvas || !ctx || !settings) return;
+  if (!canvas || !ctx || !settings) return false;
 
   const start = performance.now();
   const cellSize = settings.fontSize || 10;
   const srcW = Math.floor(targetSize.width / cellSize);
   const srcH = Math.floor(targetSize.height / cellSize);
-  if (srcW <= 0 || srcH <= 0) return;
+  if (srcW <= 0 || srcH <= 0) return false;
 
   const imageData = downsampleFrame(bitmap, srcW, srcH, scratch);
-  if (!imageData) return;
+  if (!imageData) return false;
 
   getRenderer(settings.renderMode).render(imageData, ctx, settings, cellSize);
   runEffectPipeline(canvas, ctx, settings);
-  renderRecording(bitmap);
 
   const now = performance.now();
+  const forwarded = forwardRecording(bitmap, srcW, now);
+
   frameCount++;
   if (statsWindowStart === 0) statsWindowStart = now;
   if (frameCount >= 20) {
@@ -102,6 +89,8 @@ function renderFrame(bitmap: ImageBitmap) {
     frameCount = 0;
     statsWindowStart = now;
   }
+
+  return forwarded;
 }
 
 self.onmessage = async (event: MessageEvent<ToWorker>) => {
@@ -133,38 +122,33 @@ self.onmessage = async (event: MessageEvent<ToWorker>) => {
         targetSize = { width: msg.width, height: msg.height };
         break;
 
-      case "recordStart": {
-        const recordCanvas = new OffscreenCanvas(msg.width, msg.height);
-        const recordCtx = recordCanvas.getContext("2d", { alpha: false });
-        if (!recordCtx) {
-          post({ type: "error", message: "failed to get recording context" });
-          return;
-        }
-        record = {
-          canvas: recordCanvas,
-          ctx: recordCtx,
-          getRenderer: createRendererCache(recordCanvas),
-          width: msg.width,
-          height: msg.height,
+      case "recordSink":
+        recordPort = msg.port;
+        recordPort.onmessage = () => {
+          recordBusy = false;
         };
-        recordInFlight = false;
+        recordPort.start();
         break;
-      }
+
+      case "recordStart":
+        recording = true;
+        recordBusy = false;
+        recordLast = -Infinity;
+        break;
 
       case "recordStop":
-        record = null;
-        recordInFlight = false;
-        break;
-
-      case "recordAck":
-        recordInFlight = false;
+        recording = false;
+        recordBusy = false;
+        recordPort?.close();
+        recordPort = null;
         break;
 
       case "frame": {
+        let forwarded = false;
         try {
-          renderFrame(msg.bitmap);
+          forwarded = renderFrame(msg.bitmap);
         } finally {
-          msg.bitmap.close();
+          if (!forwarded) msg.bitmap.close();
           post({ type: "frameDone" });
         }
         break;
