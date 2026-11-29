@@ -1,6 +1,7 @@
 import { useCallback, useRef } from "react";
 import toast from "react-hot-toast";
 
+import { compressStudioVideo } from "../media/videoCompress";
 import {
   formatTimecode,
   isVideoFile,
@@ -33,7 +34,21 @@ export function useStudioMediaPicker(onLoaded?: () => void) {
         }
 
         try {
-          const video = await loadStudioVideo(file);
+          const toastId = toast.loading("Optimizing video…");
+          let optimized: Awaited<ReturnType<typeof compressStudioVideo>> = null;
+          try {
+            optimized = await compressStudioVideo(file, {
+              onProgress: (progress) =>
+                toast.loading(
+                  `Optimizing video… ${Math.round(progress * 100)}%`,
+                  { id: toastId }
+                ),
+            });
+          } finally {
+            toast.dismiss(toastId);
+          }
+
+          const video = await loadStudioVideo(optimized?.file ?? file);
           loadVideo(video);
           toast.success(
             `Loaded ${file.name} · ${formatTimecode(video.duration)}`
