@@ -1,3 +1,5 @@
+import { ALL_FORMATS, BlobSource, Input } from "mediabunny";
+
 import type { LoadedVideoSource } from "./types";
 import {
   detectAudio,
@@ -19,6 +21,45 @@ export interface LoadVideoOptions {
   isSample?: boolean;
   /** Display name for the source. Defaults to the file name. */
   name?: string;
+}
+
+interface FileProbe {
+  frameRate: number | null;
+  hasAudio: boolean | null;
+}
+
+/** Read the packet rate and audio presence without decoding any frames. */
+async function probeFile(file: File): Promise<FileProbe> {
+  const input = new Input({
+    source: new BlobSource(file),
+    formats: ALL_FORMATS,
+  });
+
+  try {
+    const track = await input.getPrimaryVideoTrack();
+    const rate = track
+      ? await track
+          .computePacketStats(300)
+          .then((stats) => stats.averagePacketRate)
+          .catch(() => null)
+      : null;
+    const audio = await input
+      .getPrimaryAudioTrack()
+      .then((audioTrack) => audioTrack !== null)
+      .catch(() => null);
+
+    return {
+      frameRate:
+        rate && Number.isFinite(rate) && rate > 0 && rate <= 240
+          ? Math.round(rate * 100) / 100
+          : null,
+      hasAudio: audio,
+    };
+  } catch {
+    return { frameRate: null, hasAudio: null };
+  } finally {
+    input.dispose();
+  }
 }
 
 /**
@@ -59,6 +100,7 @@ export async function loadStudioVideo(
 
     await verifyDecodable(video, duration);
     const target = getStudioVideoSize(naturalWidth, naturalHeight);
+    const probe = isFile ? await probeFile(input) : null;
 
     return {
       kind: "video",
@@ -71,8 +113,9 @@ export async function loadStudioVideo(
       duration,
       nativeWidth: naturalWidth,
       nativeHeight: naturalHeight,
-      frameRate: null,
-      hasAudio: detectAudio(video),
+      frameRate: probe?.frameRate ?? null,
+      hasAudio:
+        probe?.hasAudio ?? (options.isSample ? false : detectAudio(video)),
       rotation: 0,
       isSample: options.isSample,
     };

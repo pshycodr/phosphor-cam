@@ -33,7 +33,8 @@ export async function exportStageA(
   }
 
   const extension = mimeType.includes("mp4") ? "mp4" : "webm";
-  const fpsHint = fps === "source" ? 30 : fps;
+  const sourceFps = source.frameRate ?? 30;
+  const fpsHint = fps === "source" ? sourceFps : fps;
 
   onStage("rendering");
 

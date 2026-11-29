@@ -78,11 +78,12 @@ export async function canUseStageB(
   options: VideoExportOptions,
   box: Size
 ): Promise<boolean> {
-  if (!hasWebCodecs() || !options.source.file) return false;
+  if (!hasWebCodecs()) return false;
 
   const videoCodec = VIDEO_CODEC[options.container];
   const audioCodec = AUDIO_CODEC[options.container];
-  const fps = options.fps === "source" ? 30 : options.fps;
+  const fps =
+    options.fps === "source" ? (options.source.frameRate ?? 30) : options.fps;
 
   const [videoOk, audioOk] = await Promise.all([
     canEncodeVideo(videoCodec, {
@@ -90,7 +91,7 @@ export async function canUseStageB(
       height: box.height,
       frameRate: fps,
     }).catch(() => false),
-    options.keepAudio
+    options.keepAudio && options.source.file
       ? audioIsCarriable(options.source.file, audioCodec)
       : Promise.resolve(true),
   ]);

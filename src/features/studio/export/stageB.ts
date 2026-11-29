@@ -1,7 +1,4 @@
 import {
-  ALL_FORMATS,
-  BlobSource,
-  Input,
   Mp4OutputFormat,
   Output,
   Quality,
@@ -14,10 +11,19 @@ import type { Size } from "@/shared/types";
 import { addAudioTrack, writeAudio } from "./audio";
 import { throwIfCanceled } from "./cancel";
 import { AUDIO_CODEC, VIDEO_CODEC } from "./constants";
+import { openVideoInput } from "./input";
 import { estimateBitrate } from "./output";
 import { renderFrames } from "./renderFrames";
 import { createTarget } from "./target";
 import type { VideoExportOptions, VideoExportResult } from "./types";
+
+/** The clip plays in the browser but WebCodecs can't decode it offline. */
+export class SourceDecodeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SourceDecodeError";
+  }
+}
 
 /**
  * Stage B: decode, render and encode offline with WebCodecs through
@@ -31,17 +37,8 @@ export async function exportStageB(
   const { source, container, fps, keepAudio, controller } = options;
   const { signal, onProgress, onStage } = options;
 
-  if (!source.file) {
-    throw new Error(
-      "The bundled sample can't be re-encoded. Open a local video file to export."
-    );
-  }
-
   const extension = container === "mp4" ? "mp4" : "webm";
-  const input = new Input({
-    source: new BlobSource(source.file),
-    formats: ALL_FORMATS,
-  });
+  const input = await openVideoInput(source);
 
   let output: Output | null = null;
 
@@ -51,8 +48,8 @@ export async function exportStageB(
     const track = await input.getPrimaryVideoTrack();
     if (!track) throw new Error("This file has no video track.");
     if (!(await track.canDecode())) {
-      throw new Error(
-        "This browser can't decode this video's codec. Try an H.264 MP4 or a WebM file."
+      throw new SourceDecodeError(
+        "This browser can't decode this video's codec offline. Try an H.264 MP4 or a WebM file."
       );
     }
 
@@ -68,11 +65,12 @@ export async function exportStageB(
 
     output = new Output({ format, target });
 
+    const rate = fps === "source" ? (source.frameRate ?? 30) : fps;
     const fpsHint = fps === "source" ? undefined : fps;
     const videoSource = new VideoSampleSource({
       codec: VIDEO_CODEC[container],
       quality: new Quality({
-        bitrate: estimateBitrate(box.width, box.height, fpsHint ?? 30),
+        bitrate: estimateBitrate(box.width, box.height, rate),
       }),
       keyFrameInterval: 2,
     });

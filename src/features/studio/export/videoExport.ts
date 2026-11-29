@@ -3,7 +3,7 @@ import { isCanceled } from "./cancel";
 import { canUseStageB } from "./capabilities";
 import { getVideoOutputBox } from "./output";
 import { exportStageA } from "./stageA";
-import { exportStageB } from "./stageB";
+import { exportStageB, SourceDecodeError } from "./stageB";
 import type { VideoExportOptions, VideoExportResult } from "./types";
 
 export { getVideoExportCapabilities } from "./capabilities";
@@ -36,10 +36,12 @@ export async function exportVideo(
       result = await exportStageB(options, box);
     } catch (err) {
       if (isCanceled(err) || err instanceof AudioCarryError) throw err;
-      // Setup failures (an unsupported profile, a codec quirk) fall back to the
-      // real-time recorder so the user still gets a file.
-      console.warn("[Studio] Offline export failed, trying MediaRecorder", err);
       if (options.signal.aborted) throw err;
+      // Only clips WebCodecs cannot decode (hardware-only codecs such as HEVC)
+      // fall back to the real-time recorder. An encoder failure would silently
+      // produce a choppy, wall-clock-timed file, so it is reported instead.
+      if (!(err instanceof SourceDecodeError)) throw err;
+      console.warn("[Studio] Offline decode failed, trying MediaRecorder", err);
       options.onProgress(0);
       options.onStage("rendering");
     }
@@ -48,7 +50,11 @@ export async function exportVideo(
   if (!result) {
     // MediaRecorder writes Opus into an MP4, which many players reject, so an
     // MP4 with audio is only offered when the offline encoder could carry it.
-    if (options.keepAudio && options.container === "mp4") {
+    if (
+      options.keepAudio &&
+      options.container === "mp4" &&
+      options.source.hasAudio !== false
+    ) {
       throw new AudioCarryError();
     }
     result = await exportStageA(options, box);
