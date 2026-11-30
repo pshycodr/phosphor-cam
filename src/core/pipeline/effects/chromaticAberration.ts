@@ -53,9 +53,10 @@ function drawTintedChannel(
 export function applyChromaticAberration(
   canvas: AnyCanvas,
   ctx: Ctx2D,
-  intensity = 0.5
+  intensity = 0.5,
+  scale = 1
 ) {
-  const offset = Math.round(intensity * 8);
+  const offset = Math.round(intensity * 8 * scale);
   if (offset <= 0) return;
 
   const sctx = getCaSourceScratch(canvas.width, canvas.height);

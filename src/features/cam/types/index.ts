@@ -16,8 +16,24 @@ export type ProcessingStats = {
   renderTime: number;
 };
 
+/**
+ * The source crop for one preview frame. The bitmap is created from the video
+ * element directly, so cropping and scaling happen in the browser's image
+ * pipeline instead of a full-size canvas on the main thread.
+ */
+export interface FrameCrop {
+  source: HTMLVideoElement;
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+  width: number;
+  height: number;
+  mirrored: boolean;
+}
+
 export interface FrameSource {
-  getFrame: () => CanvasImageSource | null;
+  getFrame: () => FrameCrop | null;
   isReady: () => boolean;
 }
 
@@ -25,9 +41,23 @@ export type ToWorker =
   | { type: "init"; canvas: OffscreenCanvas }
   | { type: "settings"; settings: AsciiSettings }
   | { type: "resize"; width: number; height: number }
-  | { type: "frame"; bitmap: ImageBitmap }
-  | { type: "getAscii"; id: number; bitmap: ImageBitmap }
-  | { type: "capture"; id: number; bitmap: ImageBitmap; outputSize: Size };
+  | { type: "frame"; bitmap: ImageBitmap; mirrored: boolean }
+  | {
+      type: "getAscii";
+      id: number;
+      bitmap: ImageBitmap;
+      mirrored: boolean;
+    }
+  | {
+      type: "capture";
+      id: number;
+      bitmap: ImageBitmap;
+      outputSize: Size;
+      mirrored: boolean;
+    }
+  | { type: "recordSink"; port: MessagePort }
+  | { type: "recordStart" }
+  | { type: "recordStop" };
 
 export type FromWorker =
   | { type: "ready" }

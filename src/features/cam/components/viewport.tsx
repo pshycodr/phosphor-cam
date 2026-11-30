@@ -11,6 +11,7 @@ import {
 
 import { useMediaQuery } from "@/shared/components/settings/common/useMediaQuery";
 import { RENDER_MODES } from "@/shared/constants/settings";
+import type { Size } from "@/shared/types";
 
 import { useCameraSource } from "../hooks/useCameraSource";
 import { useViewfinderGestures } from "../hooks/useViewfinderGestures";
@@ -22,7 +23,11 @@ import { RenderWorkerController } from "../worker/Renderworkercontroller";
 export interface ViewportHandle {
   captureImage: () => Promise<string>;
   getAsciiText: () => Promise<string>;
-  getCanvas: () => HTMLCanvasElement | null;
+  beginRecording: (
+    size: Size,
+    onFrame: (bitmap: ImageBitmap) => void
+  ) => boolean;
+  endRecording: () => void;
 }
 interface ViewportProps {
   stream: MediaStream | null;
@@ -72,6 +77,8 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(
     const videoRef = useRef<HTMLVideoElement>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const controllerRef = useRef<RenderWorkerController | null>(null);
+    const recordWorkerRef = useRef<Worker | null>(null);
+    const recordFrameRef = useRef<((bitmap: ImageBitmap) => void) | null>(null);
     const [stageSize, setStageSize] = useState(canvasSize);
     const isMobile = useMediaQuery("(max-width: 639px)");
     const isLandscape = useMediaQuery("(orientation: landscape)");
@@ -222,12 +229,19 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(
       controller.setSettings(useSettingsStore.getState().settings);
       const unsubscribe = useSettingsStore.subscribe((state) => {
         controller.setSettings(state.settings);
+        recordWorkerRef.current?.postMessage({
+          type: "settings",
+          settings: state.settings,
+        });
       });
 
       return () => {
         unsubscribe();
         controller.destroy();
         controllerRef.current = null;
+        recordWorkerRef.current?.terminate();
+        recordWorkerRef.current = null;
+        recordFrameRef.current = null;
         canvas.remove();
         canvasRef.current = null;
       };
@@ -258,8 +272,6 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(
     useImperativeHandle(
       ref,
       () => ({
-        getCanvas: () => canvasRef.current,
-
         captureImage: async () => {
           const controller = controllerRef.current;
           const frame = sourceRef.current.getFrame();
@@ -273,6 +285,51 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(
           const frame = sourceRef.current.getFrame();
           if (!controller || !frame) return "";
           return controller.getAsciiText(frame);
+        },
+
+        beginRecording: (size, onFrame) => {
+          const controller = controllerRef.current;
+          if (!controller?.isReady()) return false;
+
+          recordWorkerRef.current?.terminate();
+
+          const worker = new Worker(
+            new URL("../worker/record.worker.ts", import.meta.url),
+            { type: "module" }
+          );
+          const channel = new MessageChannel();
+          worker.onmessage = (event: MessageEvent<{ bitmap: ImageBitmap }>) => {
+            const bitmap = event.data.bitmap;
+            try {
+              recordFrameRef.current?.(bitmap);
+            } finally {
+              bitmap.close();
+            }
+          };
+
+          worker.postMessage(
+            {
+              type: "init",
+              width: size.width,
+              height: size.height,
+              settings: useSettingsStore.getState().settings,
+              port: channel.port2,
+            },
+            [channel.port2]
+          );
+
+          recordWorkerRef.current = worker;
+          recordFrameRef.current = onFrame;
+          controller.setRecordSink(channel.port1);
+          controller.startRecording();
+          return true;
+        },
+
+        endRecording: () => {
+          recordFrameRef.current = null;
+          controllerRef.current?.stopRecording();
+          recordWorkerRef.current?.terminate();
+          recordWorkerRef.current = null;
         },
       }),
       []

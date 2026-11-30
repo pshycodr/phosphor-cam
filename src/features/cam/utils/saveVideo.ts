@@ -1,7 +1,11 @@
 import { Directory, Filesystem } from "@capacitor/filesystem";
 
 import { getSavePath } from "@/shared/constants/config";
+import { downloadBlob } from "@/shared/utils/downloadBlob";
 import { isNative } from "@/shared/utils/isNative";
+
+/** Big enough to keep the bridge calls few, small enough to stay in memory. */
+const CHUNK_BYTES = 4 * 1024 * 1024;
 
 function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -15,35 +19,61 @@ function blobToBase64(blob: Blob): Promise<string> {
         return;
       }
 
-      resolve(result.split(",")[1]);
+      resolve(result.split(",")[1] ?? "");
     };
 
-    reader.onerror = reject;
+    reader.onerror = () =>
+      reject(new Error("The video data could not be read."));
     reader.readAsDataURL(blob);
   });
 }
 
-export async function saveVideo(blob: Blob, fileName: string) {
-  if (isNative()) {
-    const base64 = await blobToBase64(blob);
+const EMPTY_EXPORT =
+  "The export produced an empty file. Try a smaller output size or another format.";
 
-    await Filesystem.writeFile({
-      path: getSavePath(fileName, "video"),
-      data: base64,
+/**
+ * Write in slices: a single base64 string for a long video can exhaust the
+ * WebView bridge, and a failed write leaves a 0-byte file behind.
+ */
+async function writeNative(blob: Blob, path: string) {
+  for (let offset = 0; offset < blob.size; offset += CHUNK_BYTES) {
+    const slice = blob.slice(offset, offset + CHUNK_BYTES);
+    const data = await blobToBase64(slice);
+
+    if (!data) throw new Error(EMPTY_EXPORT);
+
+    const options = {
+      path,
+      data,
       directory: Directory.Documents,
-      recursive: true,
-    });
+    } as const;
 
+    if (offset === 0) {
+      await Filesystem.writeFile({ ...options, recursive: true });
+    } else {
+      await Filesystem.appendFile(options);
+    }
+  }
+
+  const info = await Filesystem.stat({
+    path,
+    directory: Directory.Documents,
+  });
+
+  if (info.size !== blob.size) {
+    throw new Error(
+      "The video could not be fully written to storage. Check free space and try again."
+    );
+  }
+}
+
+export async function saveVideo(blob: Blob, fileName: string) {
+  if (blob.size === 0) throw new Error(EMPTY_EXPORT);
+
+  if (isNative()) {
+    await writeNative(blob, getSavePath(fileName, "video"));
     return;
   }
 
-  // Web
-  const url = URL.createObjectURL(blob);
-
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = fileName;
-  a.click();
-
-  URL.revokeObjectURL(url);
+  downloadBlob(blob, fileName);
 }

@@ -120,7 +120,7 @@ The link above always points to the latest release. Grab the `.apk` from the Ass
 
 - **Phosphor Studio**
   - Edit any photo with the same five engines
-  - Load from a file, drag and drop, clipboard paste, or built-in samples
+  - Load from a file, drag and drop, or clipboard paste
   - Ten presets across Retro CRT, Print & Dither and Digital & 3D
   - Zoom, pan, pinch and double-click zoom, with a reset control
   - Hold to compare against the original photo

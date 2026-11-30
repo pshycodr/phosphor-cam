@@ -23,8 +23,14 @@ function getScanlinePattern(
   return scanlinePattern;
 }
 
-export function applyScanlines(canvas: AnyCanvas, ctx: Ctx2D, intensity = 0.5) {
-  const pattern = getScanlinePattern(ctx, 3, 0.5 * intensity);
+export function applyScanlines(
+  canvas: AnyCanvas,
+  ctx: Ctx2D,
+  intensity = 0.5,
+  scale = 1
+) {
+  const spacing = Math.max(1, Math.round(3 * scale));
+  const pattern = getScanlinePattern(ctx, spacing, 0.5 * intensity);
   if (!pattern) return;
 
   ctx.save();

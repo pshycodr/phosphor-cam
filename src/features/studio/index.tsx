@@ -5,13 +5,13 @@ import { Toaster } from "@/shared/ui/toaster";
 
 import StudioEmptyState from "./components/StudioEmptyState";
 import StudioHeader from "./components/StudioHeader";
-import { useStudioImagePicker } from "./hooks/useStudioImagePicker";
+import { useStudioMediaPicker } from "./hooks/useStudioMediaPicker";
 
 export default function StudioPage() {
   const navigate = useNavigate();
   const openEditor = useCallback(() => navigate("/studio/edit"), [navigate]);
   const { fileInputRef, openFilePicker, processFile, handleFileInputChange } =
-    useStudioImagePicker(openEditor);
+    useStudioMediaPicker(openEditor);
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-ink text-paper select-none">
@@ -31,7 +31,6 @@ export default function StudioPage() {
         <StudioEmptyState
           onOpenFilePicker={openFilePicker}
           onFileSelected={processFile}
-          onSampleLoaded={openEditor}
         />
       </main>
     </div>

@@ -10,18 +10,18 @@ import DiscardDialog from "./components/DiscardDialog";
 import StudioHeader from "./components/StudioHeader";
 import StudioInspector from "./components/StudioInspector";
 import StudioViewport from "./components/StudioViewport";
-import { useStudioImagePicker } from "./hooks/useStudioImagePicker";
+import { useStudioMediaPicker } from "./hooks/useStudioMediaPicker";
 import { selectIsDirty, useStudioStore } from "./store/studioStore";
 
 export default function StudioEditorPage() {
   const navigate = useNavigate();
-  const image = useStudioStore((s) => s.image);
+  const source = useStudioStore((s) => s.source);
   const isDirty = useStudioStore(selectIsDirty);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [hadImage] = useState(image !== null);
+  const [hadSource] = useState(source !== null);
 
   const { fileInputRef, openFilePicker, handleFileInputChange } =
-    useStudioImagePicker();
+    useStudioMediaPicker();
 
   const leaveToStudio = useCallback(() => {
     if ((window.history.state?.idx ?? 0) > 0) {
@@ -69,10 +69,10 @@ export default function StudioEditorPage() {
 
   const keepEditing = useCallback(() => setConfirmOpen(false), []);
 
-  if (!image) {
-    // A discard clears the image before its history entry is popped. Only a
+  if (!source) {
+    // A discard clears the source before its history entry is popped. Only a
     // fresh load with no session should redirect.
-    return hadImage ? null : <Navigate to="/studio" replace />;
+    return hadSource ? null : <Navigate to="/studio" replace />;
   }
 
   return (

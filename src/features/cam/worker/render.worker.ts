@@ -10,6 +10,8 @@ import type {
 
 import type { FromWorker, ToWorker } from "../types";
 
+const RECORD_INTERVAL = 1000 / 30;
+
 let canvas: OffscreenCanvas | null = null;
 let ctx: OffscreenCanvasRenderingContext2D | null = null;
 const scratch = new OffscreenCanvas(1, 1);
@@ -17,12 +19,20 @@ const scratch = new OffscreenCanvas(1, 1);
 let settings: AsciiSettings | null = null;
 let targetSize: Size = { width: 0, height: 0 }; // old canvasSize
 
+let recordPort: MessagePort | null = null;
+let recording = false;
+let recordBusy = false;
+let recordLast = -Infinity;
+
 const instances = new Map<RenderMode, RendererInstance>();
 
 let frameCount = 0;
 let statsWindowStart = 0;
 
-const post = (msg: FromWorker) => self.postMessage(msg);
+type PostMessage = (msg: FromWorker, transfer: Transferable[]) => void;
+
+const post = (msg: FromWorker, transfer: Transferable[] = []) =>
+  (self.postMessage as unknown as PostMessage)(msg, transfer);
 
 function getRenderer(mode: RenderMode): RendererInstance {
   let instance = instances.get(mode);
@@ -33,22 +43,70 @@ function getRenderer(mode: RenderMode): RendererInstance {
   return instance;
 }
 
-function renderFrame(bitmap: ImageBitmap) {
-  if (!canvas || !ctx || !settings) return;
+const flipCanvas = new OffscreenCanvas(1, 1);
+
+/** Mirror a one-off capture or copy inside the worker. */
+function orient(bitmap: ImageBitmap, mirrored: boolean): ImageBitmap {
+  if (!mirrored) return bitmap;
+
+  if (
+    flipCanvas.width !== bitmap.width ||
+    flipCanvas.height !== bitmap.height
+  ) {
+    flipCanvas.width = bitmap.width;
+    flipCanvas.height = bitmap.height;
+  }
+
+  const ctx = flipCanvas.getContext("2d");
+  if (!ctx) return bitmap;
+
+  ctx.setTransform(-1, 0, 0, 1, bitmap.width, 0);
+  ctx.drawImage(bitmap, 0, 0);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+
+  const flipped = flipCanvas.transferToImageBitmap();
+  bitmap.close();
+  return flipped;
+}
+
+function forwardRecording(
+  bitmap: ImageBitmap,
+  cols: number,
+  now: number,
+  mirrored: boolean
+): boolean {
+  if (!recording || !recordPort || recordBusy) return false;
+  if (now - recordLast < RECORD_INTERVAL) return false;
+
+  try {
+    recordPort.postMessage({ type: "frame", bitmap, cols, mirrored }, [bitmap]);
+  } catch {
+    return false;
+  }
+
+  recordBusy = true;
+  recordLast = now;
+  return true;
+}
+
+function renderFrame(bitmap: ImageBitmap, mirrored: boolean) {
+  if (!canvas || !ctx || !settings) return false;
 
   const start = performance.now();
   const cellSize = settings.fontSize || 10;
   const srcW = Math.floor(targetSize.width / cellSize);
   const srcH = Math.floor(targetSize.height / cellSize);
-  if (srcW <= 0 || srcH <= 0) return;
+  if (srcW <= 0 || srcH <= 0) return false;
 
-  const imageData = downsampleFrame(bitmap, srcW, srcH, scratch);
-  if (!imageData) return;
+  const imageData = downsampleFrame(bitmap, srcW, srcH, scratch, mirrored);
+  if (!imageData) return false;
 
   getRenderer(settings.renderMode).render(imageData, ctx, settings, cellSize);
   runEffectPipeline(canvas, ctx, settings);
 
   const now = performance.now();
+  const forwarded = forwardRecording(bitmap, srcW, now, mirrored);
+
   frameCount++;
   if (statsWindowStart === 0) statsWindowStart = now;
   if (frameCount >= 20) {
@@ -62,6 +120,8 @@ function renderFrame(bitmap: ImageBitmap) {
     frameCount = 0;
     statsWindowStart = now;
   }
+
+  return forwarded;
 }
 
 self.onmessage = async (event: MessageEvent<ToWorker>) => {
@@ -93,32 +153,54 @@ self.onmessage = async (event: MessageEvent<ToWorker>) => {
         targetSize = { width: msg.width, height: msg.height };
         break;
 
+      case "recordSink":
+        recordPort = msg.port;
+        recordPort.onmessage = () => {
+          recordBusy = false;
+        };
+        recordPort.start();
+        break;
+
+      case "recordStart":
+        recording = true;
+        recordBusy = false;
+        recordLast = -Infinity;
+        break;
+
+      case "recordStop":
+        recording = false;
+        recordBusy = false;
+        recordPort?.close();
+        recordPort = null;
+        break;
+
       case "frame": {
+        let forwarded = false;
         try {
-          renderFrame(msg.bitmap);
+          forwarded = renderFrame(msg.bitmap, msg.mirrored);
         } finally {
-          msg.bitmap.close();
+          if (!forwarded) msg.bitmap.close();
           post({ type: "frameDone" });
         }
         break;
       }
 
       case "getAscii": {
+        const bitmap = orient(msg.bitmap, msg.mirrored);
         try {
           if (!settings) throw new Error("Settings not received yet");
           const text =
-            getRenderer(settings.renderMode).getAsciiText?.(
-              msg.bitmap,
-              settings
-            ) ?? "";
+            getRenderer(settings.renderMode).getAsciiText?.(bitmap, settings) ??
+            "";
           post({ type: "ascii", id: msg.id, text });
         } finally {
-          msg.bitmap.close();
+          bitmap.close();
         }
         break;
       }
 
       case "capture": {
+        const bitmap = orient(msg.bitmap, msg.mirrored);
         try {
           if (!settings) throw new Error("Settings not received yet");
           const renderer = getRenderer(settings.renderMode);
@@ -126,13 +208,13 @@ self.onmessage = async (event: MessageEvent<ToWorker>) => {
             throw new Error("Capture not supported for this renderer");
           }
           const blob = await renderer.captureImage(
-            msg.bitmap,
+            bitmap,
             settings,
             msg.outputSize
           );
           post({ type: "captured", id: msg.id, blob });
         } finally {
-          msg.bitmap.close();
+          bitmap.close();
         }
         break;
       }

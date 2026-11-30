@@ -1,17 +1,28 @@
 import type { AsciiSettings, Size } from "@/shared/types";
 
-import type { FromStudioWorker, ToStudioWorker } from "./studio.worker";
-
-type Pending<T> = { resolve: (v: T) => void; reject: (e: Error) => void };
+import {
+  requestAscii,
+  requestCapture,
+  sendPreviewFrame,
+  sendRenderFrame,
+  type RequestContext,
+} from "./controllerRequests";
+import { PendingRequests, PendingSignals } from "./pending";
+import type { FromStudioWorker, StudioFrame, ToStudioWorker } from "./protocol";
+import { routeWorkerMessage, type ControllerQueues } from "./routeMessage";
 
 export class StudioWorkerController {
   private worker: Worker;
   private ready = false;
   private destroyed = false;
   private nextId = 1;
-  private pendingAscii = new Map<number, Pending<string>>();
-  private pendingCapture = new Map<number, Pending<Blob | null>>();
   private onRendered?: () => void;
+  private queues: ControllerQueues = {
+    ascii: new PendingRequests<string>(),
+    capture: new PendingRequests<Blob | null>(),
+    frames: new PendingSignals(),
+    bitmaps: new PendingRequests<ImageBitmap>(),
+  };
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -43,33 +54,21 @@ export class StudioWorkerController {
   }
 
   private onMessage(msg: FromStudioWorker) {
-    switch (msg.type) {
-      case "ready":
+    routeWorkerMessage(msg, this.queues, {
+      onReady: () => {
         this.ready = true;
-        break;
-      case "rendered":
-        this.onRendered?.();
-        break;
-      case "ascii":
-        this.pendingAscii.get(msg.id)?.resolve(msg.text);
-        this.pendingAscii.delete(msg.id);
-        break;
-      case "captured":
-        this.pendingCapture.get(msg.id)?.resolve(msg.blob);
-        this.pendingCapture.delete(msg.id);
-        break;
-      case "error": {
-        console.error("[StudioWorker]", msg.message);
-        if (msg.id !== undefined) {
-          const err = new Error(msg.message);
-          this.pendingAscii.get(msg.id)?.reject(err);
-          this.pendingAscii.delete(msg.id);
-          this.pendingCapture.get(msg.id)?.reject(err);
-          this.pendingCapture.delete(msg.id);
-        }
-        break;
-      }
-    }
+      },
+      onRendered: this.onRendered,
+    });
+  }
+
+  private context(): RequestContext {
+    return {
+      destroyed: this.destroyed,
+      queues: this.queues,
+      nextId: () => this.nextId++,
+      send: (msg, transfer) => this.send(msg, transfer),
+    };
   }
 
   isReady() {
@@ -79,6 +78,34 @@ export class StudioWorkerController {
   async setImage(bitmap: ImageBitmap) {
     if (this.destroyed) return bitmap.close();
     this.send({ type: "setImage", bitmap }, [bitmap]);
+  }
+
+  setFrame(
+    frame: StudioFrame,
+    width: number,
+    height: number,
+    time: number
+  ): Promise<void> {
+    return sendPreviewFrame(this.context(), frame, width, height, time);
+  }
+
+  renderVideoFrame(
+    frame: StudioFrame,
+    width: number,
+    height: number,
+    time: number,
+    settings: AsciiSettings,
+    outputSize: Size
+  ): Promise<ImageBitmap> {
+    return sendRenderFrame(
+      this.context(),
+      frame,
+      width,
+      height,
+      time,
+      settings,
+      outputSize
+    );
   }
 
   setSettings(settings: AsciiSettings) {
@@ -92,37 +119,21 @@ export class StudioWorkerController {
     this.send({ type: "resize", width, height });
   }
 
-  async capture(outputSize: Size): Promise<Blob> {
-    return new Promise<Blob>((resolve, reject) => {
-      if (this.destroyed) return reject(new Error("Worker destroyed"));
-      const id = this.nextId++;
-      this.pendingCapture.set(id, {
-        resolve: (blob) => {
-          if (blob) resolve(blob);
-          else reject(new Error("Capture produced null"));
-        },
-        reject,
-      });
-      this.send({ type: "capture", id, outputSize });
-    });
+  capture(outputSize: Size): Promise<Blob> {
+    return requestCapture(this.context(), outputSize);
   }
 
-  async getAsciiText(): Promise<string> {
-    return new Promise<string>((resolve, reject) => {
-      if (this.destroyed) return reject(new Error("Worker destroyed"));
-      const id = this.nextId++;
-      this.pendingAscii.set(id, { resolve, reject });
-      this.send({ type: "getAscii", id });
-    });
+  getAsciiText(): Promise<string> {
+    return requestAscii(this.context());
   }
 
   destroy() {
     this.destroyed = true;
     const err = new Error("Worker destroyed");
-    this.pendingAscii.forEach((p) => p.reject(err));
-    this.pendingCapture.forEach((p) => p.reject(err));
-    this.pendingAscii.clear();
-    this.pendingCapture.clear();
+    this.queues.ascii.rejectAll(err);
+    this.queues.capture.rejectAll(err);
+    this.queues.bitmaps.rejectAll(err);
+    this.queues.frames.resolveAll();
     this.worker.terminate();
   }
 }

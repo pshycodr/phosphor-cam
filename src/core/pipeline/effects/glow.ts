@@ -37,9 +37,11 @@ function applyGlowPass(
     contrast,
     downsample = 0.5,
     tint,
+    scale = 1,
   }: GlowPassOptions
 ) {
-  const dilate = Math.max(2, Math.min(blur * 0.25, 6));
+  const blurRadius = blur * scale;
+  const dilate = Math.max(2, Math.min(blur * 0.25, 6)) * scale;
   const dctx = getPrepScratch(canvas.width, canvas.height);
   if (!dctx) return;
 
@@ -70,7 +72,7 @@ function applyGlowPass(
   sctx.drawImage(prepScratch as OffscreenCanvas, 0, 0, w, h);
 
   ctx.save();
-  ctx.filter = `blur(${blur}px)`;
+  ctx.filter = `blur(${blurRadius}px)`;
   ctx.globalCompositeOperation = "lighter";
   ctx.globalAlpha = strength;
   ctx.drawImage(
@@ -83,22 +85,34 @@ function applyGlowPass(
   ctx.restore();
 }
 
-export function applyGlow(canvas: AnyCanvas, ctx: Ctx2D, intensity = 0.5) {
+export function applyGlow(
+  canvas: AnyCanvas,
+  ctx: Ctx2D,
+  intensity = 0.5,
+  scale = 1
+) {
   applyGlowPass(canvas, ctx, {
     blur: 6,
     strength: 0.25 * intensity,
     brightness: 1.15,
     downsample: 0.6,
+    scale,
   });
 }
 
-export function applyBloom(canvas: AnyCanvas, ctx: Ctx2D, intensity = 0.6) {
+export function applyBloom(
+  canvas: AnyCanvas,
+  ctx: Ctx2D,
+  intensity = 0.6,
+  scale = 1
+) {
   applyGlowPass(canvas, ctx, {
     blur: 18,
     strength: 0.55 * intensity,
     brightness: 1.6,
     contrast: 220,
     downsample: 0.35,
+    scale,
   });
 }
 
@@ -107,7 +121,7 @@ export function applyHalation(
   canvas: AnyCanvas,
   ctx: Ctx2D,
   intensity = 0.5,
-  tint = "rgb(255, 90, 40)"
+  scale = 1
 ) {
   applyGlowPass(canvas, ctx, {
     blur: 24,
@@ -115,6 +129,7 @@ export function applyHalation(
     brightness: 1.4,
     contrast: 180,
     downsample: 0.3,
-    tint,
+    tint: "rgb(255, 90, 40)",
+    scale,
   });
 }

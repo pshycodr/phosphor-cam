@@ -6,6 +6,7 @@ import { useBackHandler } from "@/shared/hooks/useBackHandler";
 import { Button } from "@/shared/ui/buttons";
 import { Toaster } from "@/shared/ui/toaster";
 import { saveImage } from "@/shared/utils/saveImage";
+import { estimateVideoBitrate } from "@/shared/utils/videoBitrate";
 
 import CameraControls from "./components/cameraControls";
 import Header from "./components/header";
@@ -13,8 +14,14 @@ import Settings from "./components/settings";
 import type { ViewportHandle } from "./components/viewport";
 import Viewport from "./components/viewport";
 import { useSettingsControlsValue } from "./hooks/useSettingsControlsValue";
+import { useSettingsStore } from "./store/settingsStore";
 import type { CameraFacingMode } from "./types";
 import { getSupportedMediaRecorderMimeType } from "./utils/mediaRecorder";
+import {
+  createRecordingSurface,
+  getRecordingSize,
+  RECORDING_FPS,
+} from "./utils/recording";
 import { saveVideo } from "./utils/saveVideo";
 
 function Cam() {
@@ -41,7 +48,7 @@ function Cam() {
   const desktopSettingsRef = useRef<HTMLButtonElement>(null);
   const mobileSettingsRef = useRef<HTMLButtonElement>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const recordedChunksRef = useRef<Blob[]>([]);
+  const recordingStreamRef = useRef<MediaStream | null>(null);
   const recordingTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -52,8 +59,11 @@ function Cam() {
       try {
         const video = await navigator.mediaDevices.getUserMedia({
           video: {
-            height: { ideal: 1080 },
-            width: { ideal: 1920 },
+            // Renderers sample one colour per character cell, so 720p is
+            // plenty; asking for 1080p made phones drop the capture rate.
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            frameRate: { ideal: 30 },
             facingMode,
           },
           audio: false,
@@ -95,6 +105,7 @@ function Cam() {
       if (recorder && recorder.state !== "inactive") {
         recorder.stop();
       }
+      recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
     },
     []
   );
@@ -148,62 +159,94 @@ function Cam() {
     }
   }, []);
 
+  const stopRecording = useCallback(() => {
+    viewportRef.current?.endRecording();
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== "inactive") recorder.stop();
+    if (recordingTimerRef.current) {
+      clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    setRecordingTime(0);
+    setIsRecording(false);
+  }, []);
+
   const toggleRecording = useCallback(() => {
     if (isRecording) {
-      if (
-        mediaRecorderRef.current &&
-        mediaRecorderRef.current.state !== "inactive"
-      ) {
-        mediaRecorderRef.current.stop();
-        if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
-      }
-      setIsRecording(false);
+      stopRecording();
       return;
     }
 
-    const canvas = viewportRef.current?.getCanvas();
-    if (!canvas || !canvas.width || !canvas.height) {
+    const mimeType = getSupportedMediaRecorderMimeType();
+    if (!mimeType) {
+      toast.error("Recording isn't supported in this browser.");
+      return;
+    }
+
+    const size = getRecordingSize(frameSize);
+
+    let surface: ReturnType<typeof createRecordingSurface>;
+    try {
+      surface = createRecordingSurface(size);
+    } catch (err) {
+      console.error("Recording surface failed", err);
+      toast.error("Recording isn't supported in this browser.");
+      return;
+    }
+
+    const settings = useSettingsStore.getState().settings;
+    surface.ctx.fillStyle = settings.invert
+      ? settings.color.foreground
+      : settings.color.background;
+    surface.ctx.fillRect(0, 0, size.width, size.height);
+
+    const started = viewportRef.current?.beginRecording(size, (bitmap) => {
+      surface.ctx.drawImage(bitmap, 0, 0, size.width, size.height);
+    });
+    if (!started) {
+      surface.stream.getTracks().forEach((track) => track.stop());
       toast.error("Renderer isn't ready for recording.");
       return;
     }
 
-    const videoBitsPerSecond = 2_500_000;
-    const canvasStream = canvas.captureStream(30);
+    const chunks: Blob[] = [];
 
     try {
-      const mimeType = getSupportedMediaRecorderMimeType();
-      if (!mimeType) throw new Error("No supported video codec found");
-
-      const recorder = new MediaRecorder(canvasStream, {
+      const recorder = new MediaRecorder(surface.stream, {
         mimeType,
-        videoBitsPerSecond,
+        videoBitsPerSecond: estimateVideoBitrate(
+          size.width,
+          size.height,
+          RECORDING_FPS
+        ),
       });
-      recordedChunksRef.current = [];
 
-      recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) recordedChunksRef.current.push(e.data);
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) chunks.push(event.data);
       };
 
       recorder.onstop = async () => {
         try {
-          const blob = new Blob(recordedChunksRef.current, {
-            type: mimeType,
-          });
+          const blob = new Blob(chunks, { type: mimeType });
+          if (blob.size === 0) throw new Error("The recording is empty");
 
           const extension = mimeType.includes("mp4") ? "mp4" : "webm";
-          const fileName = `ascii-video-${Date.now()}.${extension}`;
-
-          await saveVideo(blob, fileName);
+          await saveVideo(blob, `ascii-video-${Date.now()}.${extension}`);
           toast.success("Video saved");
-          setRecordingTime(0);
         } catch (err) {
           console.error("Failed to save recording:", err);
           toast.error("Failed to save recording");
+        } finally {
+          surface.stream.getTracks().forEach((track) => track.stop());
+          if (recordingStreamRef.current === surface.stream) {
+            recordingStreamRef.current = null;
+          }
         }
       };
 
-      recorder.start();
+      recorder.start(1000);
       mediaRecorderRef.current = recorder;
+      recordingStreamRef.current = surface.stream;
       setIsRecording(true);
       setRecordingTime(0);
 
@@ -212,9 +255,11 @@ function Cam() {
       }, 1000);
     } catch (err) {
       console.error("Recording failed to start", err);
+      viewportRef.current?.endRecording();
+      surface.stream.getTracks().forEach((track) => track.stop());
       toast.error("Recording isn't supported in this browser.");
     }
-  }, [isRecording]);
+  }, [frameSize, isRecording, stopRecording]);
 
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
