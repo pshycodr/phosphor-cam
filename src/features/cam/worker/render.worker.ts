@@ -43,12 +43,43 @@ function getRenderer(mode: RenderMode): RendererInstance {
   return instance;
 }
 
-function forwardRecording(bitmap: ImageBitmap, cols: number, now: number) {
+const flipCanvas = new OffscreenCanvas(1, 1);
+
+/** Mirror a one-off capture or copy inside the worker. */
+function orient(bitmap: ImageBitmap, mirrored: boolean): ImageBitmap {
+  if (!mirrored) return bitmap;
+
+  if (
+    flipCanvas.width !== bitmap.width ||
+    flipCanvas.height !== bitmap.height
+  ) {
+    flipCanvas.width = bitmap.width;
+    flipCanvas.height = bitmap.height;
+  }
+
+  const ctx = flipCanvas.getContext("2d");
+  if (!ctx) return bitmap;
+
+  ctx.setTransform(-1, 0, 0, 1, bitmap.width, 0);
+  ctx.drawImage(bitmap, 0, 0);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+
+  const flipped = flipCanvas.transferToImageBitmap();
+  bitmap.close();
+  return flipped;
+}
+
+function forwardRecording(
+  bitmap: ImageBitmap,
+  cols: number,
+  now: number,
+  mirrored: boolean
+): boolean {
   if (!recording || !recordPort || recordBusy) return false;
   if (now - recordLast < RECORD_INTERVAL) return false;
 
   try {
-    recordPort.postMessage({ type: "frame", bitmap, cols }, [bitmap]);
+    recordPort.postMessage({ type: "frame", bitmap, cols, mirrored }, [bitmap]);
   } catch {
     return false;
   }
@@ -58,7 +89,7 @@ function forwardRecording(bitmap: ImageBitmap, cols: number, now: number) {
   return true;
 }
 
-function renderFrame(bitmap: ImageBitmap) {
+function renderFrame(bitmap: ImageBitmap, mirrored: boolean) {
   if (!canvas || !ctx || !settings) return false;
 
   const start = performance.now();
@@ -67,14 +98,14 @@ function renderFrame(bitmap: ImageBitmap) {
   const srcH = Math.floor(targetSize.height / cellSize);
   if (srcW <= 0 || srcH <= 0) return false;
 
-  const imageData = downsampleFrame(bitmap, srcW, srcH, scratch);
+  const imageData = downsampleFrame(bitmap, srcW, srcH, scratch, mirrored);
   if (!imageData) return false;
 
   getRenderer(settings.renderMode).render(imageData, ctx, settings, cellSize);
   runEffectPipeline(canvas, ctx, settings);
 
   const now = performance.now();
-  const forwarded = forwardRecording(bitmap, srcW, now);
+  const forwarded = forwardRecording(bitmap, srcW, now, mirrored);
 
   frameCount++;
   if (statsWindowStart === 0) statsWindowStart = now;
@@ -146,7 +177,7 @@ self.onmessage = async (event: MessageEvent<ToWorker>) => {
       case "frame": {
         let forwarded = false;
         try {
-          forwarded = renderFrame(msg.bitmap);
+          forwarded = renderFrame(msg.bitmap, msg.mirrored);
         } finally {
           if (!forwarded) msg.bitmap.close();
           post({ type: "frameDone" });
@@ -155,21 +186,21 @@ self.onmessage = async (event: MessageEvent<ToWorker>) => {
       }
 
       case "getAscii": {
+        const bitmap = orient(msg.bitmap, msg.mirrored);
         try {
           if (!settings) throw new Error("Settings not received yet");
           const text =
-            getRenderer(settings.renderMode).getAsciiText?.(
-              msg.bitmap,
-              settings
-            ) ?? "";
+            getRenderer(settings.renderMode).getAsciiText?.(bitmap, settings) ??
+            "";
           post({ type: "ascii", id: msg.id, text });
         } finally {
-          msg.bitmap.close();
+          bitmap.close();
         }
         break;
       }
 
       case "capture": {
+        const bitmap = orient(msg.bitmap, msg.mirrored);
         try {
           if (!settings) throw new Error("Settings not received yet");
           const renderer = getRenderer(settings.renderMode);
@@ -177,13 +208,13 @@ self.onmessage = async (event: MessageEvent<ToWorker>) => {
             throw new Error("Capture not supported for this renderer");
           }
           const blob = await renderer.captureImage(
-            msg.bitmap,
+            bitmap,
             settings,
             msg.outputSize
           );
           post({ type: "captured", id: msg.id, blob });
         } finally {
-          msg.bitmap.close();
+          bitmap.close();
         }
         break;
       }

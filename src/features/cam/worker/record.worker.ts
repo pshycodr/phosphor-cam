@@ -16,7 +16,7 @@ export type ToRecordWorker =
       port: MessagePort;
     }
   | { type: "settings"; settings: AsciiSettings }
-  | { type: "frame"; bitmap: ImageBitmap; cols: number };
+  | { type: "frame"; bitmap: ImageBitmap; cols: number; mirrored: boolean };
 
 export type FromRecordWorker = { type: "frame"; bitmap: ImageBitmap };
 
@@ -38,7 +38,7 @@ const post = (msg: FromRecordWorker, transfer: Transferable[] = []) =>
     ) => void
   )(msg, transfer);
 
-function draw(bitmap: ImageBitmap, cols: number) {
+function draw(bitmap: ImageBitmap, cols: number, mirrored: boolean) {
   if (
     !target ||
     !targetCtx ||
@@ -54,7 +54,7 @@ function draw(bitmap: ImageBitmap, cols: number) {
   const cell = target.width / cols;
   const rows = Math.max(1, Math.floor(target.height / cell));
   const options = { effectScale: cell / (settings.fontSize || 10) };
-  const imageData = downsampleFrame(bitmap, cols, rows, scratch);
+  const imageData = downsampleFrame(bitmap, cols, rows, scratch, mirrored);
   if (!imageData) return;
 
   getRenderer(settings.renderMode).render(
@@ -99,7 +99,7 @@ function handle(msg: ToRecordWorker) {
 
     case "frame": {
       try {
-        draw(msg.bitmap, msg.cols);
+        draw(msg.bitmap, msg.cols, msg.mirrored);
       } finally {
         msg.bitmap.close();
         port?.postMessage("ack");

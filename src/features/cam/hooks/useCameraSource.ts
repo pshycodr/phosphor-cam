@@ -31,12 +31,14 @@ export function coverCrop(
   return { sx: (vw - sw) / 2, sy: (vh - sh) / 2, sw, sh };
 }
 
-const MAX_PIXEL_SCALE = 2;
-const MAX_PIXELS = 1_200_000;
+const MAX_PIXELS = 320_000;
+const MAX_EDGE = 640;
 
 /**
- * Streams the camera into a center-cropped canvas, so every renderer, capture
- * and recording sees the same frame the viewport shows.
+ * Streams the camera as a crop request. Renderers only sample one colour per
+ * character cell (about 40×55 here), so the frame is scaled down before it
+ * leaves the video element and never touches a full-size canvas on the main
+ * thread.
  */
 export function useCameraSource(
   stream: MediaStream | null,
@@ -44,7 +46,6 @@ export function useCameraSource(
   box: FrameBox
 ): FrameSource {
   const boxRef = useRef(box);
-  const cropRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
     boxRef.current = box;
@@ -61,68 +62,52 @@ export function useCameraSource(
   }, [stream, videoRef]);
 
   return useMemo(() => {
-    const drawCropped = () => {
-      const video = videoRef.current;
-      const { width, height, mirrored } = boxRef.current;
-
-      if (
-        !video ||
-        video.readyState < 2 ||
-        !video.videoWidth ||
-        width < 1 ||
-        height < 1
-      ) {
-        return null;
-      }
-
-      const dpr = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_SCALE);
-      const area = width * height;
-      const scale =
-        area * dpr * dpr > MAX_PIXELS ? Math.sqrt(MAX_PIXELS / area) : dpr;
-      const outW = Math.max(1, Math.round(width * scale));
-      const outH = Math.max(1, Math.round(height * scale));
-
-      let canvas = cropRef.current;
-
-      if (!canvas) {
-        canvas = document.createElement("canvas");
-        cropRef.current = canvas;
-      }
-
-      if (canvas.width !== outW || canvas.height !== outH) {
-        canvas.width = outW;
-        canvas.height = outH;
-      }
-
-      const ctx = canvas.getContext("2d", { alpha: false });
-
-      if (!ctx) return null;
-
-      const { sx, sy, sw, sh } = coverCrop(
-        video.videoWidth,
-        video.videoHeight,
-        outW,
-        outH
-      );
-
-      // Crop first, then mirror, so the crop stays centered.
-      ctx.save();
-      if (mirrored) {
-        ctx.translate(outW, 0);
-        ctx.scale(-1, 1);
-      }
-      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, outW, outH);
-      ctx.restore();
-
-      return canvas;
-    };
-
     return {
       isReady: () => {
         const video = videoRef.current;
         return !!video && video.readyState === 4;
       },
-      getFrame: drawCropped,
+      getFrame: () => {
+        const video = videoRef.current;
+        const { width, height, mirrored } = boxRef.current;
+
+        if (
+          !video ||
+          video.readyState < 2 ||
+          !video.videoWidth ||
+          width < 1 ||
+          height < 1
+        ) {
+          return null;
+        }
+
+        const crop = coverCrop(
+          video.videoWidth,
+          video.videoHeight,
+          width,
+          height
+        );
+        const sx = Math.floor(crop.sx);
+        const sy = Math.floor(crop.sy);
+        const sw = Math.max(1, Math.floor(crop.sw));
+        const sh = Math.max(1, Math.floor(crop.sh));
+        const scale = Math.min(
+          1,
+          MAX_EDGE / Math.max(sw, sh),
+          Math.sqrt(MAX_PIXELS / (sw * sh))
+        );
+
+        return {
+          source: video,
+          sx,
+          sy,
+          sw,
+          sh,
+          width: Math.max(1, Math.round(sw * scale)),
+          height: Math.max(1, Math.round(sh * scale)),
+          mirrored,
+        };
+      },
     };
   }, [videoRef]);
 }

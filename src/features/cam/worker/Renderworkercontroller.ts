@@ -1,11 +1,36 @@
 import type { AsciiSettings, Size } from "@/shared/types";
 
-import type { FromWorker, ProcessingStats, ToWorker } from "../types";
+import type {
+  FrameCrop,
+  FromWorker,
+  ProcessingStats,
+  ToWorker,
+} from "../types";
 
 type Pending<T> = { resolve: (v: T) => void; reject: (e: Error) => void };
 
 export interface ControllerOptions {
   onStats?: (stats: ProcessingStats) => void;
+}
+
+/** Crop and scale the video frame in the browser, off the main thread. */
+function cropBitmap(frame: FrameCrop): Promise<ImageBitmap> {
+  const { source, sx, sy, sw, sh, width, height } = frame;
+
+  return createImageBitmap(source, sx, sy, sw, sh, {
+    resizeWidth: width,
+    resizeHeight: height,
+    resizeQuality: "low",
+  }).catch(() => {
+    // Engines without crop/resize support fall back to one small canvas.
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Could not read the camera frame");
+    ctx.drawImage(source, sx, sy, sw, sh, 0, 0, width, height);
+    return createImageBitmap(canvas);
+  });
 }
 
 export class RenderWorkerController {
@@ -87,13 +112,15 @@ export class RenderWorkerController {
   }
 
   /** Calls every animation frame. Drops the frame when the worker is busy. */
-  sendFrame(frame: ImageBitmapSource) {
+  sendFrame(frame: FrameCrop) {
     if (this.destroyed || !this.ready || this.busy) return;
     this.busy = true;
-    createImageBitmap(frame)
+    cropBitmap(frame)
       .then((bitmap) => {
         if (this.destroyed) return bitmap.close();
-        this.send({ type: "frame", bitmap }, [bitmap]);
+        this.send({ type: "frame", bitmap, mirrored: frame.mirrored }, [
+          bitmap,
+        ]);
       })
       .catch((err) => {
         this.busy = false;
@@ -128,8 +155,8 @@ export class RenderWorkerController {
     this.send({ type: "recordStop" });
   }
 
-  async getAsciiText(frame: ImageBitmapSource): Promise<string> {
-    const bitmap = await createImageBitmap(frame);
+  async getAsciiText(frame: FrameCrop): Promise<string> {
+    const bitmap = await cropBitmap(frame);
     return new Promise<string>((resolve, reject) => {
       if (this.destroyed) {
         bitmap.close();
@@ -137,16 +164,15 @@ export class RenderWorkerController {
       }
       const id = this.nextId++;
       this.pendingAscii.set(id, { resolve, reject });
-      this.send({ type: "getAscii", id, bitmap }, [bitmap]);
+      this.send({ type: "getAscii", id, bitmap, mirrored: frame.mirrored }, [
+        bitmap,
+      ]);
     });
   }
 
   /** Hi-res capture from a raw frame. Resolves with a data URL. */
-  async captureImage(
-    frame: ImageBitmapSource,
-    outputSize: Size
-  ): Promise<string> {
-    const bitmap = await createImageBitmap(frame);
+  async captureImage(frame: FrameCrop, outputSize: Size): Promise<string> {
+    const bitmap = await cropBitmap(frame);
     const blob = await new Promise<Blob | null>((resolve, reject) => {
       if (this.destroyed) {
         bitmap.close();
@@ -154,7 +180,10 @@ export class RenderWorkerController {
       }
       const id = this.nextId++;
       this.pendingCapture.set(id, { resolve, reject });
-      this.send({ type: "capture", id, bitmap, outputSize }, [bitmap]);
+      this.send(
+        { type: "capture", id, bitmap, outputSize, mirrored: frame.mirrored },
+        [bitmap]
+      );
     });
     if (!blob) throw new Error("Capture failed");
 
