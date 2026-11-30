@@ -4,19 +4,16 @@ import { Clipboard, Upload } from "lucide-react";
 
 import { Button } from "@/shared/ui/buttons";
 
-import { SampleGrid } from "./emptyState/SampleGrid";
 import { useMediaDrop } from "./emptyState/useMediaDrop";
 
 interface StudioEmptyStateProps {
   onOpenFilePicker: () => void;
   onFileSelected: (file: File) => void;
-  onSampleLoaded: () => void;
 }
 
 function StudioEmptyState({
   onOpenFilePicker,
   onFileSelected,
-  onSampleLoaded,
 }: StudioEmptyStateProps) {
   const { isDragging, dropHandlers, pasteFromClipboard } =
     useMediaDrop(onFileSelected);
@@ -74,8 +71,6 @@ function StudioEmptyState({
             </Button>
           </div>
         </div>
-
-        <SampleGrid onLoaded={onSampleLoaded} />
       </div>
     </div>
   );

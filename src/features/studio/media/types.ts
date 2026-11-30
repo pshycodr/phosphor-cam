@@ -26,8 +26,6 @@ export interface LoadedVideoSource extends LoadedSourceBase {
   /** `null` when the browser does not expose audio-track information. */
   hasAudio: boolean | null;
   rotation: VideoRotation;
-  /** True for the bundled sample, so the UI can label it. */
-  isSample?: boolean;
 }
 
 export type StudioSource = LoadedImageSource | LoadedVideoSource;

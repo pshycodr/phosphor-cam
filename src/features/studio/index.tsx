@@ -31,7 +31,6 @@ export default function StudioPage() {
         <StudioEmptyState
           onOpenFilePicker={openFilePicker}
           onFileSelected={processFile}
-          onSampleLoaded={openEditor}
         />
       </main>
     </div>

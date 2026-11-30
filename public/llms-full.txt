@@ -152,7 +152,6 @@ Studio is the photo-editing side of the app. Open it from the Studio button in t
 - Select an image with the file picker.
 - Drop an image onto the viewport.
 - Paste an image with the Paste button or `Ctrl`/`Cmd` + `V`.
-- Choose one of three built-in samples: Clock Tower, Flower, or People sitting.
 
 Studio currently edits images only. Video files show a “Video editing is coming soon” message.
 

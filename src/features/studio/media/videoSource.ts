@@ -17,12 +17,6 @@ export {
 export { getStudioVideoSize } from "./videoSize";
 export { clampTime, formatTimecode } from "./videoTimecode";
 
-export interface LoadVideoOptions {
-  isSample?: boolean;
-  /** Display name for the source. Defaults to the file name. */
-  name?: string;
-}
-
 interface FileProbe {
   frameRate: number | null;
   hasAudio: boolean | null;
@@ -67,13 +61,9 @@ async function probeFile(file: File): Promise<FileProbe> {
  * duration and the object URL the viewport will play. Throws a user-facing
  * message when the file can't be decoded.
  */
-export async function loadStudioVideo(
-  input: File | string,
-  options: LoadVideoOptions = {}
-): Promise<LoadedVideoSource> {
-  const isFile = typeof input !== "string";
-  const url = isFile ? URL.createObjectURL(input) : input;
-  const name = options.name ?? (isFile ? input.name : "Sample clip");
+export async function loadStudioVideo(file: File): Promise<LoadedVideoSource> {
+  const url = URL.createObjectURL(file);
+  const name = file.name;
   const video = document.createElement("video") as VideoWithAudioHints;
 
   video.preload = "metadata";
@@ -100,11 +90,11 @@ export async function loadStudioVideo(
 
     await verifyDecodable(video, duration);
     const target = getStudioVideoSize(naturalWidth, naturalHeight);
-    const probe = isFile ? await probeFile(input) : null;
+    const probe = await probeFile(file);
 
     return {
       kind: "video",
-      file: isFile ? input : null,
+      file,
       url,
       name,
       width: target.width,
@@ -113,28 +103,16 @@ export async function loadStudioVideo(
       duration,
       nativeWidth: naturalWidth,
       nativeHeight: naturalHeight,
-      frameRate: probe?.frameRate ?? null,
-      hasAudio:
-        probe?.hasAudio ?? (options.isSample ? false : detectAudio(video)),
+      frameRate: probe.frameRate,
+      hasAudio: probe.hasAudio ?? detectAudio(video),
       rotation: 0,
-      isSample: options.isSample,
     };
   } catch (err) {
-    if (isFile) URL.revokeObjectURL(url);
+    URL.revokeObjectURL(url);
     throw err;
   } finally {
     video.pause();
     video.removeAttribute("src");
     video.load();
   }
-}
-
-/** Pick a bundled sample the current browser can actually decode. */
-export function getSampleVideoUrl(): string {
-  const probe = document.createElement("video");
-  if (probe.canPlayType('video/webm;codecs="vp9"')) {
-    return "/studio/sample-video.webm";
-  }
-  if (probe.canPlayType("video/webm")) return "/studio/sample-video.webm";
-  return "/studio/sample-video.mp4";
 }
