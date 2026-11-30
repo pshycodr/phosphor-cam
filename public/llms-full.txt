@@ -2,24 +2,24 @@
 
 Canonical site: https://phosphor.aroy.site/
 Source: https://github.com/pshycodr/phosphor-cam
-Version documented: 1.4.0
+Version documented: 1.5.0
 License: MIT
 Author: Anish Roy (Pshycodr)
-Last updated: 2026-11-20
+Last updated: 2026-11-30
 
 ## 1. Overview
 
-Phosphor Cam is a client-side camera and photo studio that turns a live webcam feed or a still image into stylized character, dot, block, or line art. It runs in the browser, installs as a PWA, and ships as a native Android app built from the same codebase.
+Phosphor Cam is a client-side camera and media studio that turns a live camera feed, a still image, or a video into stylized character, dot, block, or line art. It runs in the browser and ships as a native Android app built from the same codebase.
 
-The camera surface is at `/`. The photo editor, Phosphor Studio, starts at `/studio`. Both surfaces use the same five render engines, settings model, and effect pipeline, so a look tuned on the live camera can be reproduced on a photo.
+The camera surface is at `/`. The media editor, Phosphor Studio, starts at `/studio`. Both surfaces use the same five render engines, settings model, and effect pipeline, so a look tuned on the live camera can be reproduced on a photo or clip.
 
-Rendering happens on the device with Canvas 2D and Web Workers. Camera frames and photos are not uploaded, and the app has no account system or media upload endpoint.
+Rendering happens on the device with Canvas 2D and Web Workers. Camera frames, photos, and videos are not uploaded, and the app has no account system or media upload endpoint.
 
 ## 2. Routes and surfaces
 
 - `/` — live camera, settings, capture, and video recording.
-- `/studio` — Studio empty state: file picker, drag-and-drop zone, clipboard paste, and three sample images.
-- `/studio/edit` — Studio editor. This route requires a loaded image; opening it directly redirects to `/studio`. It is an application state rather than a standalone landing page.
+- `/studio` — Studio empty state: file picker, drag-and-drop zone, and clipboard paste.
+- `/studio/edit` — Studio editor. This route requires a loaded image or video; opening it directly redirects to `/studio`. It is an application state rather than a standalone landing page.
 
 The web app is a single-page React application. The Studio editor route is lazy-loaded so the empty Studio screen does not load the canvas worker.
 
@@ -145,17 +145,17 @@ Behavior:
 
 ## 7. Phosphor Studio
 
-Studio is the photo-editing side of the app. Open it from the Studio button in the camera header or directly at `/studio`.
+Studio is the photo and video editor. Open it from the Studio button in the camera header or directly at `/studio`.
 
-### Loading images
+### Loading media
 
-- Select an image with the file picker.
-- Drop an image onto the viewport.
+- Select an image or video with the file picker.
+- Drop an image or video onto the viewport.
 - Paste an image with the Paste button or `Ctrl`/`Cmd` + `V`.
 
-Studio currently edits images only. Video files show a “Video editing is coming soon” message.
+Uploaded photos are downscaled before editing to at most 1,600 px on the long edge and to roughly the viewport's pixel budget, with a 640×480 floor. Previews and exports then process the same bounded source.
 
-Uploaded images are downscaled before editing to at most 1,600 px on the long edge and to roughly the viewport's pixel budget, with a 640×480 floor. Previews and exports then process the same bounded source.
+Video uploads are re-encoded to a bounded working size first — 1080 px on the longest edge on desktop, 720 px on phones — keeping the source frame rate and audio. MP4/H.264 with AAC, WebM/VP9 and WebM/VP8 are tried in that order, whichever the browser can encode. This keeps long or 4K clips smooth to preview and export.
 
 ### Presets
 
@@ -178,30 +178,37 @@ There are ten presets in three categories.
 
 - The inspector is a 344 px right rail on desktop and a persistent bottom sheet below 1024 px.
 - Zoom ranges from 0.5× to 4×. Mouse wheel and pinch zoom; double-click toggles 2× and reset; pan when zoomed in.
-- Hold the Compare button to crossfade to the original photo.
+- Hold the Compare button to crossfade to the original.
+- Videos get a transport bar: play/pause, loop, mute, a scrubber, and a timecode. `Space` plays or pauses outside form controls.
+- Video frames are re-rendered as the clip plays, and preview playback pauses while settings are settling and during export.
 - Undo and redo cover adjustments, presets, and color changes. History holds up to 30 entries.
 - Reset restores the default settings.
-- Keyboard shortcuts: `Ctrl`/`Cmd` + `Z` undo, `Ctrl`/`Cmd` + `Shift` + `Z` or `Ctrl` + `Y` redo, `Esc` closes the export dialog.
+- Keyboard shortcuts: `Ctrl`/`Cmd` + `Z` undo, `Ctrl`/`Cmd` + `Shift` + `Z` or `Ctrl` + `Y` redo, `Space` play/pause for video, `Esc` closes the export dialog.
 - On touch screens, a horizontal swipe at 1× zoom steps through the render engines.
 - Leaving the editor with unsaved changes opens a discard confirmation. Android back follows the same flow.
 
 ### Export
 
-- Formats: PNG, JPEG, and WEBP.
-- Scale: 1×–20×. Above 12× the interface warns that large canvases may take longer or fail.
+- Image formats: PNG, JPEG, and WEBP.
+- Image scale: 1×–20×. Above 12× the interface warns that large canvases may take longer or fail.
 - Save image downloads the render.
 - Copy image copies a PNG render to the clipboard.
 - Copy ASCII is available when the ASCII renderer is active and copies plain text.
+- Video formats: MP4 (AVC) or WebM (VP9), whichever the browser can encode.
+- Video resolution: 720p, 1080p, or the original size. Frame rate: source, 30 fps, or 24 fps.
+- Audio is kept by default when the clip has a track, and can be muted. MP4 with audio needs an AAC encoder or AAC source audio; otherwise export WebM or mute.
+- Video export uses offline WebCodecs when available and falls back to `MediaRecorder` for clips the browser cannot decode offline. Clips over 60 seconds or an estimated file over 150 MB warn before starting.
 
 ## 8. Camera
 
-- Requests video-only camera access with an ideal resolution of 1920×1080; audio is not requested.
+- Requests video-only camera access with an ideal resolution of 1280×720 and an ideal frame rate of 30 FPS; audio is not requested.
 - Front and back camera switching. The front-camera preview is mirrored.
-- The viewfinder center-crops the stream to the selected aspect ratio; the crop is mirrored after cropping, so people and objects keep their shape.
-- Every renderer, photo capture, recording, and copied ASCII sample uses the same cropped canvas, so the saved result matches the preview.
+- The viewfinder center-crops the stream to the selected aspect ratio. The main thread only reads the source rectangle; the worker crops and scales it with `createImageBitmap`, so the shape of people and objects is kept and no full-size frame is copied on the main thread.
+- The preview bitmap is capped at 640 px on the longest edge and 320k pixels; every renderer samples roughly one colour per character cell, so this is still several times the detail the grid reads.
+- Photo capture, recording, and copied ASCII all use the same frame, so the saved result matches the preview.
 - The frame size follows the viewfinder stage; the live FPS, render time, and frame size are displayed in the header.
 - Photo capture uses the active renderer's high-resolution capture path.
-- Video recording captures the rendered canvas with `MediaRecorder` at 30 fps and 2.5 Mbps. It prefers VP9 WebM, then VP8 WebM, H.264 MP4, WebM, and MP4.
+- Video recording captures the rendered output with `MediaRecorder` at 30 fps, up to a 1920 px long edge and 3 megapixels, with a bit rate scaled by output size between 3 and 24 Mbps. It prefers VP9 WebM, then VP8 WebM, H.264 MP4, WebM, and MP4. Frames are rendered on a second worker so the preview keeps moving.
 - Copy ASCII is available only for the ASCII renderer.
 - Settings open as a 360 px right rail on desktop and a bottom drawer on phones. `Esc` closes the desktop rail.
 - Phone gestures: horizontal swipe steps the renderer, upward swipe opens settings, downward swipe closes them, pinch steps the aspect ratio, and double-tap flips the camera. Renderer, pinch, and flip gestures are disabled while recording or while the settings editor is open.
@@ -209,8 +216,9 @@ There are ten presets in three categories.
 ## 9. Capture, recording, and export
 
 - Camera snapshot: uses the active renderer's capture path and the configured capture scale for ASCII, Dither, Halftone, and Voxel. Lines uses a fixed 4× capture scale.
-- Camera recording: records the rendered canvas, not the raw camera stream, so effects and the selected engine are included.
-- Studio export: renders the bounded source image at the selected format and scale.
+- Camera recording: records the rendered output, not the raw camera stream, so effects and the selected engine are included. The recording worker renders frames independently of the preview.
+- Studio image export: renders the bounded source at the selected format and scale.
+- Studio video export: renders the bounded clip frame by frame and muxes it to MP4 or WebM, with the source frame rate, 30 fps or 24 fps, and optional audio.
 - Clipboard: rendered images can be copied in Studio; ASCII text can be copied in both the camera and Studio.
 - Capture scale: 1×–20×, with a warning above 12×.
 
@@ -218,20 +226,20 @@ There are ten presets in three categories.
 
 - Rendering runs in a Web Worker using Canvas 2D and OffscreenCanvas, keeping the interface responsive while frames are processed.
 - The camera pipeline targets 60 FPS; actual FPS depends on the device, renderer, character size, effects, and frame size.
+- The preview asks for 720p at an ideal 30 FPS, and the worker creates a capped bitmap directly from the video element, so the main thread neither draws nor copies a full-size frame.
 - Settings are shared between the camera and Studio through a Zustand store. The Studio editor has its own history stack.
 - The Studio editor route is lazy-loaded, so the empty Studio screen does not ship the canvas worker.
-- The PWA registers a service worker in production. Navigation uses network-first caching; other assets use stale-while-revalidate. The Android build is fully offline after install.
 
 ## 11. Privacy and security
 
-- Camera frames, photos, and renders are processed locally and are not uploaded.
+- Camera frames, photos, videos, and renders are processed locally and are not uploaded.
 - There is no account system, cloud sync, or server-side media processing.
 - Camera access requires a secure context: HTTPS or `localhost`.
 - The project does not publish a dedicated security email. The repository issue tracker is the only published contact channel.
 
 ## 12. Browser support
 
-Requires `getUserMedia`, Canvas 2D, and ES2020+.
+Requires `getUserMedia`, Canvas 2D, and ES2020+. Studio video export needs `MediaRecorder` or WebCodecs; video import falls back to the original file when it cannot be compressed offline.
 
 | Browser | Version |
 | --- | --- |
@@ -242,9 +250,8 @@ Requires `getUserMedia`, Canvas 2D, and ES2020+.
 
 The interface is responsive down to 360 px wide. Touch targets are at least 44 px on mobile, and reduced-motion and reduced-transparency preferences are respected.
 
-## 13. PWA and Android
+## 13. Android
 
-- The web app is installable as a PWA with a standalone display, a dark theme (`#080908`), and 192 px and 512 px icons.
 - The Android build uses Capacitor with application ID `site.aroy.phosphor` and is built from the same source.
 - Android releases are signed and published automatically. The app works offline after install.
 - On Android, saved images and videos are written to `Documents/Phosphor-cam/images` and `Documents/Phosphor-cam/videos`.
@@ -252,7 +259,7 @@ The interface is responsive down to 360 px wide. Touch targets are at least 44 p
 
 ## 14. Technology stack
 
-At version 1.4.0:
+At version 1.5.0:
 
 - React 19.2.5 and React DOM 19.2.5
 - TypeScript 6.0
@@ -264,15 +271,18 @@ At version 1.4.0:
 - Vaul 1.1
 - Lucide React and React Icons
 - react-hot-toast
+- mediabunny for video inputs, compression, and muxing
 - Canvas 2D, Web Workers, OffscreenCanvas
-- MediaStream API and MediaRecorder
+- MediaStream API, MediaRecorder, WebCodecs
 - Bun 1.4.0 for development and builds
 
 The app is a static Vite build deployed to Cloudflare Pages. There is no application server.
 
 ## 15. Limitations and roadmap
 
-- Studio supports images only. Video editing is planned for a later release.
+- Studio videos are re-encoded on import to a 1080 px (desktop) or 720 px (phone) working size; clips over 60 seconds or an estimated export over 150 MB warn before starting.
+- MP4 export with audio needs an AAC encoder or AAC source audio. Otherwise export WebM or mute.
+- iPhone HEVC/MOV clips may not decode in Chromium or Android WebView; an H.264 MP4 or WebM is the safe input.
 - Camera access requires permission and a secure context.
 - Large capture scales above 12× may be slow or fail on devices with limited canvas memory.
 - Lines captures at a fixed 4× scale rather than the configurable 1×–20× scale.

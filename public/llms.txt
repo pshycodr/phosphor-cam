@@ -1,13 +1,13 @@
 # Phosphor Cam
 
-> Phosphor Cam is a free, client-side camera and photo studio that renders a live webcam feed or a still image as ASCII art, dither, halftone, voxel, or line art in real time. Camera frames and photos are processed on the device and are never uploaded.
+> Phosphor Cam is a free, client-side camera and media studio that renders a live webcam feed, a still image, or a video as ASCII art, dither, halftone, voxel, or line art in real time. Camera frames, photos, and videos are processed on the device and are never uploaded.
 
-Phosphor Cam is created by Anish Roy (Pshycodr) and released under the MIT License. It runs as a web app and installable PWA at https://phosphor.aroy.site/, and as a native Android app built from the same source.
+Phosphor Cam is created by Anish Roy (Pshycodr) and released under the MIT License. It runs as a web app at https://phosphor.aroy.site/ and as a native Android app built from the same source.
 
 ## Product
 
 - [Phosphor Cam](https://phosphor.aroy.site/): Live camera with five render engines, seven effects, photo capture, and video recording.
-- [Phosphor Studio](https://phosphor.aroy.site/studio): Photo editor with the same engines and controls, ten presets, compare, undo/redo, and export.
+- [Phosphor Studio](https://phosphor.aroy.site/studio): Photo and video editor with the same engines and controls, ten presets, playback, compare, undo/redo, and export.
 
 ## Render engines
 
@@ -25,9 +25,9 @@ Phosphor Cam is created by Anish Roy (Pshycodr) and released under the MIT Licen
 - Seven effects: glow, bloom, halation, chromatic aberration, vignette, scanlines, and grain, each with an on/off state and intensity.
 - Camera: front/back switching, mirrored front preview, photo capture, and video recording of the rendered output.
 - On phones, camera framing can be 1:1, 3:4, or full screen.
-- Studio: file picker, drag and drop, clipboard paste, zoom/pan/pinch, hold-to-compare, undo/redo, reset, and export.
+- Studio: file picker, drag and drop, clipboard paste, video playback and scrubbing, zoom/pan/pinch, hold-to-compare, undo/redo, reset, and photo or video export.
 - Capture and export: PNG, JPEG, or WEBP at 1×–20× scale, plus clipboard copy of rendered images or ASCII text.
-- Installable PWA and a native Android app that works offline after install.
+- Native Android app that works offline after install.
 
 ## Technology
 
@@ -40,8 +40,8 @@ Phosphor Cam is created by Anish Roy (Pshycodr) and released under the MIT Licen
 ## Website structure
 
 - `/` — live camera and the main Phosphor Cam interface.
-- `/studio` — Phosphor Studio empty state for loading an image.
-- The editor is reached from `/studio` after an image is loaded; opening `/studio/edit` directly redirects to `/studio`.
+- `/studio` — Phosphor Studio empty state for loading an image or video.
+- The editor is reached from `/studio` after a source is loaded; opening `/studio/edit` directly redirects to `/studio`.
 
 ## Source and downloads
 

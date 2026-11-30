@@ -1,4 +1,4 @@
-Phosphor Cam turns your live camera feed into ASCII art, dithering, halftone, lines and voxel visuals, in real time and entirely on your device. With Phosphor Studio, you can give any photo the same treatment.
+Phosphor Cam turns your live camera feed into ASCII art, dithering, halftone, lines and voxel visuals, in real time and entirely on your device. With Phosphor Studio, you can give any photo or video the same treatment.
 
 Point your camera at anything, pick a style, and watch the world get redrawn as text, dots, ribbons or pixel blocks. Switch styles on the fly without restarting the camera, and fine-tune the look until it feels right.
 
@@ -11,11 +11,13 @@ Point your camera at anything, pick a style, and watch the world get redrawn as 
 
 <b>Phosphor Studio</b><br/>
 Open Studio from the button beside settings to edit a photo instead of the live feed.<br/>
-- Load an image from your device, drag and drop it, paste it, or start from a sample<br/>
+- Load a photo or video from your device, drag and drop it, or paste a photo<br/>
+- Scrub, play and loop video while the render updates live<br/>
 - Zoom, pan and pinch to inspect the result, and hold Compare to see the original<br/>
 - Undo and redo adjustments, with keyboard shortcuts<br/>
 - Ten presets across Retro CRT, Print & Dither and Digital & 3D<br/>
-- Export at up to 20x scale as PNG, JPEG or WEBP, copy the image, or copy the ASCII as plain text
+- Export photos at up to 20x scale as PNG, JPEG or WEBP, or export video as MP4 or WebM with audio<br/>
+- Copy the rendered image, or copy the ASCII as plain text
 
 <b>Make it yours</b><br/>
 - 22 ASCII character sets, including blocks, matrix, braille, runes and more<br/>
@@ -27,7 +29,7 @@ Open Studio from the button beside settings to edit a photo instead of the live 
 
 <b>Capture and share</b><br/>
 - Save high-resolution images of what you see, as PNG, JPEG or WEBP<br/>
-- Record video of the rendered output<br/>
+- Record video of the rendered output up to 1080p<br/>
 - Copy the current ASCII art to your clipboard as text<br/>
 - Switch between front and back cameras
 

@@ -29,7 +29,7 @@
 
 ## Overview
 
-Phosphor Cam converts a live camera stream into stylized text or dithered bitmap graphics on an HTML canvas. **Phosphor Studio** applies the same renderers to a photo you load from your device. It runs entirely client-side: frames are read from the `MediaStream`, processed and drawn locally, and are never uploaded.
+Phosphor Cam converts a live camera stream into stylized text or dithered bitmap graphics on an HTML canvas. **Phosphor Studio** applies the same renderers to a photo or video you load from your device. It runs entirely client-side: frames are read from the `MediaStream`, processed and drawn locally, and are never uploaded.
 
 Five render engines are available and can be switched at runtime without restarting the camera:
 
@@ -41,13 +41,13 @@ Five render engines are available and can be switched at runtime without restart
 | **Voxel**    | Render with pixeled effect and 3D blocks                                      | Stylized stills and video           |
 | **Lines**    | Each row or column is one continuous ribbon                                   | Stylized stills and video           |
 
-The app has two routes: `/` for the live camera and `/studio` for photo editing. Both share the same renderer pipeline and settings controls.
+The app has two routes: `/` for the live camera and `/studio` for photo and video editing. Both share the same renderer pipeline and settings controls.
 
 ---
 
 ## Get the app
 
-Phosphor Cam is available as a web app, a PWA, and a native Android app. The Android build ships from the same codebase, runs fully offline, and is signed and published automatically on every release.
+Phosphor Cam is available as a web app and a native Android app. The Android build ships from the same codebase, runs fully offline, and is signed and published automatically on every release.
 
 The link above always points to the latest release. Grab the `.apk` from the Assets section and install it directly — no Play Store, no account, no internet required after install.
 
@@ -119,12 +119,14 @@ The link above always points to the latest release. Grab the `.apk` from the Ass
   - Horizontal or vertical line direction, and a 3D block mode for voxels
 
 - **Phosphor Studio**
-  - Edit any photo with the same five engines
+  - Edit photos and videos with the same five engines
   - Load from a file, drag and drop, or clipboard paste
+  - Scrub, play and loop video while tuning the render live
   - Ten presets across Retro CRT, Print & Dither and Digital & 3D
   - Zoom, pan, pinch and double-click zoom, with a reset control
-  - Hold to compare against the original photo
+  - Hold to compare against the original
   - Undo and redo every adjustment, including slider and color gestures
+  - Export photos at 1x–20x, or video as MP4 or WebM with optional audio
 
 - **Effects**
   - Seven optional passes with individual intensity: glow, bloom, halation, chromatic aberration, vignette, scanlines and grain
@@ -133,7 +135,7 @@ The link above always points to the latest release. Grab the `.apk` from the Ass
 - **High-Quality Capture**
   - Capture scale from 1x to 20x
   - PNG, JPEG and WEBP output
-  - Video recording of the rendered camera output
+  - Video recording of the rendered camera output up to 1080p
   - Copy the rendered image (Studio) or the ASCII text to the clipboard
 
 - **Customizable Settings**
@@ -155,14 +157,16 @@ The link above always points to the latest release. Grab the `.apk` from the Ass
 
 ## Phosphor Studio
 
-Studio is the photo-editing side of the app, opened from the **Studio** button beside the settings action in the camera view (or directly at `/studio`).
+Studio is the photo and video editor, opened from the **Studio** button beside the settings action in the camera view (or directly at `/studio`).
 
-1. **Add an image** with the file picker, by dropping it on the viewport, by pasting with `Ctrl`/`Cmd` + `V`, or by choosing a sample.
+1. **Add an image or video** with the file picker, by dropping it on the viewport, or by pasting with `Ctrl`/`Cmd` + `V`.
 2. **Pick a preset** or set the engine and controls manually. The inspector is a side panel on desktop and a draggable bottom sheet on phones.
-3. **Inspect the result** with zoom, pan, pinch and hold-to-compare.
+3. **Inspect the result** with zoom, pan, pinch and hold-to-compare. Videos also get play/pause, loop, mute, a scrubber and a timecode.
 4. **Export** with the Export button, or undo/redo and reset from the header.
 
-Uploaded photos are downscaled to at most 1,600 px on the long edge and to roughly the viewport's pixel budget before editing. This keeps previews responsive and stops a high-scale export from allocating an enormous canvas. Studio supports images only for now; video editing is planned for a later release.
+Uploaded photos are downscaled to at most 1,600 px on the long edge and to roughly the viewport's pixel budget before editing. Videos are re-encoded to a bounded working size (1080 px on desktop, 720 px on phones) while keeping the source frame rate and audio. This keeps previews responsive and stops a high-scale export from allocating an enormous canvas.
+
+Photo export offers PNG, JPEG and WEBP at 1×–20×. Video export offers MP4 or WebM at 720p, 1080p or the original size, at the source frame rate, 30 fps or 24 fps, with audio on or off.
 
 ---
 
@@ -206,13 +210,13 @@ bun run preview
 3. **Tune the image** under Adjustments, Effects and Appearance. Changes apply to the live feed immediately.
 4. **Capture** a frame with the shutter button, or copy it as text with the copy button.
 5. **Switch cameras** with the flip button.
-6. **Open Studio** with the Studio button to edit a photo instead.
+6. **Open Studio** with the Studio button to edit a photo or video instead.
 
 The settings panel appears as a bottom sheet on phones (swipe down or tap outside to close) and as a side panel on larger screens (press `Esc` to close).
 
 ### Studio
 
-Use the **Studio** button in the camera header, or visit `/studio`. Load an image, choose a preset or configure the look manually, then export. Undo with `Ctrl`/`Cmd` + `Z`, redo with `Ctrl`/`Cmd` + `Shift` + `Z` or `Ctrl` + `Y`, and hold the Compare button to see the original.
+Use the **Studio** button in the camera header, or visit `/studio`. Load an image or video, choose a preset or configure the look manually, then export. Undo with `Ctrl`/`Cmd` + `Z`, redo with `Ctrl`/`Cmd` + `Shift` + `Z` or `Ctrl` + `Y`, and hold the Compare button to see the original. For video, `Space` plays or pauses and the scrubber moves through the clip.
 
 ## Configuration
 
@@ -241,12 +245,14 @@ Character size controls how large each output cell is: larger values produce few
 - **Tailwind CSS**
 - **Canvas 2D API** for rendering
 - **MediaStream API** for camera access
+- **MediaRecorder** and **WebCodecs** for video capture and export
+- **mediabunny** for video input, compression, and muxing
 - **Capacitor** for the Android build
 - **Lucide** and **React Icons** for iconography
 
 ## Browser support
 
-Requires `getUserMedia`, Canvas 2D and ES2020+ support.
+Requires `getUserMedia`, Canvas 2D and ES2020+ support. Studio video export additionally needs `MediaRecorder` or WebCodecs; video import falls back to the original file when it cannot be compressed offline.
 
 | Chrome | Firefox | Safari | Edge |
 | ------ | ------- | ------ | ---- |

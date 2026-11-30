@@ -23,10 +23,9 @@
 
 ## Gotchas
 
-- README and `index.html` marketing copy lags the code: `index.html` says 5 character sets and "4K"; actual is 22 sets and 1×–20× export. README says "color wheel"; actual UI is H/S/B sliders. Derive behavior from `src/`, not prose.
-- Version lives in `src/features/cam/constants/version.ts` (`v1.4.0`) and `android/app/build.gradle` (`versionName`/`versionCode`). `package.json` is intentionally `0.0.0` and is not the source of truth.
+- README marketing copy can lag the code: it says "color wheel"; actual UI is H/S/B sliders. Derive behavior from `src/`, not prose.
+- Version lives in `src/features/cam/constants/version.ts` (`v1.5.0`) and `android/app/build.gradle` (`versionName`/`versionCode`). `package.json` is intentionally `0.0.0` and is not the source of truth.
 - Studio intentionally downscales uploads to a 1600 px long edge / viewport pixel budget (`getStudioSourceSize`). It keeps previews and 20× exports from allocating huge canvases; don't remove it as an "optimization".
-- `public/sw.js` is hand-written and registered only in production builds. It can serve cached shell/assets after a deploy; test with a fresh profile or cleared site data.
 - Native is Capacitor Android (`site.aroy.phosphor`). Guard `Filesystem`/`App`/`StatusBar` behind `isNative()`; run `bun run android:sync` after web changes. `android:dev` needs a connected device with `adb reverse`.
 - Static discovery files live in `public/`: `robots.txt`, `sitemap.xml`, `llms.txt`, `llms-full.txt`, `humans.txt`, `.well-known/security.txt`. Update them when routes or features change.
 - Don't edit `dist/` (generated). `archive/` is old, gitignored material, not current docs.

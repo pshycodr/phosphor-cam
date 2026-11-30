@@ -1,0 +1,8 @@
+Version: v1.5.0
+
+- Studio now edits video: load a clip, scrub and play it, tune the look,
+  and export an MP4 or WebM with audio
+- Video imports are compressed first so long clips stay smooth
+- Camera recording now goes up to 1080p on its own worker
+- Faster preview: a 720p camera source and off-thread cropping
+- Removed the bundled samples; load your own photo or video instead

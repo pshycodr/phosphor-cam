@@ -9,12 +9,12 @@ Website: https://phosphor.aroy.site
 
 /* SITE */
 
-Last update: 2026-11-20
+Last update: 2026-11-30
 Language: English
 Doctype: HTML5
 Standards: HTML5, CSS3, JavaScript, TypeScript
-Software: React 19, TypeScript, Vite, Tailwind CSS v4, Zustand, React Router, Canvas 2D, Web Workers, Capacitor
+Software: React 19, TypeScript, Vite, Tailwind CSS v4, Zustand, React Router, Canvas 2D, Web Workers, WebCodecs, Capacitor
 Project: Phosphor Cam
-Version: 1.4.0
+Version: 1.5.0
 License: MIT
 Source: https://github.com/pshycodr/phosphor-cam
